@@ -496,6 +496,30 @@ seat_rails:
   height: 20
 
 # ---------------------------------------------------------------------------
+# DRAWER SLIDES - read this before you size a drawer.
+# ---------------------------------------------------------------------------
+# Every drawer here is set to run its FULL length, because a compartment you
+# cannot reach is not storage. What that costs in hardware:
+#
+#   what you need    : three-part ball-bearing PLNOVYSUV (full extension), with
+#                      aretace - a lock in BOTH the open and closed positions.
+#                      In a van the closed lock is the one that matters: 50 kg
+#                      of drawer let go on a hill is a wrecking ball.
+#   retail ceiling   : 1500 mm. isix.cz has lockable 120 kg/pair three-part
+#                      slides at 1350 mm (1 999 Kc) and 1500 mm (2 700 Kc), in
+#                      stock. truhlashop.cz covers 100-200 kg from 299 Kc for
+#                      the short ones. Anything longer or heavier than that is
+#                      industrial - heyman.cz DA4140/DA4160, 100-400 kg.
+#   the awkward ones : the galley and the clothes drawer are BOTH 1737 long, so
+#                      neither fully extends on furniture hardware. Either buy
+#                      industrial, or shorten them to 1500 and accept one fewer
+#                      bay. The galley is ~80 kg loaded at full reach and wants
+#                      industrial slides plus a drop-down leg regardless.
+#
+# Mount slides to the CARCASS SIDES, not to the base frame, and pack them out
+# so the drawer bottom clears the frame rails.
+#
+# ---------------------------------------------------------------------------
 # BUILD MODULES — your furniture. `vito check` validates every one of these
 # against the arches, pillars, apertures, seats and the interior shell.
 # ---------------------------------------------------------------------------
@@ -614,7 +638,7 @@ modules:
     z_from_floor: [620, 700]
     colour: "#b8b0c4"
     motion:
-      kind: slide
+      kind: lift
       axis: z
       amount: 450
       travel: 1
@@ -640,6 +664,47 @@ modules:
   # and all three side drawers can open. That much overhang needs a drop-down
   # leg at the outer end; do not rely on the slides alone with 40 kg of food
   # and water on it. Everything below assumes you stand behind the van.
+  # ---------------------------------------------------------------------------
+  # THE BUILD SITS ON ITS OWN FRAME. Nothing behind row 2 touches the van except
+  # bolts through the seat rails, so the whole thing lifts out as one piece and
+  # the van goes back to being a Tourer in an afternoon.
+  #
+  # 45 x 45 ladder frame, notched 20 mm where it crosses the seat rails so it
+  # beds flat on the floor and locates on them. Cross members every ~430 mm.
+  # THE CRATE BAY IS LEFT OPEN on purpose: the crate is 580 tall and there is
+  # only 585 under the deck, so it stands on the van floor through the frame
+  # rather than on top of it. That one hole is worth 45 mm of headroom over the
+  # whole bed.
+  - name: base_frame_left
+    type: carcass
+    thickness: 45
+    open: [top, bottom]
+    divisions: 4
+    divide_axis: x
+    x: [2420, 4157]
+    y: [-630, 0]
+    z_from_floor: [0, 45]
+    colour: "#8a7256"
+    note: >
+      Under the galley and the clothes drawer. Bolts to the left seat rail at
+      Y -500. Everything above it is screwed to the frame, not to the van.
+      Stops at Y -630 because below the arch tops that is all the width there
+      is - the side lockers hang off the deck instead and need no frame.
+
+  - name: base_frame_right
+    type: carcass
+    thickness: 45
+    open: [top, bottom]
+    divisions: 2
+    divide_axis: x
+    x: [2420, 3250]
+    y: [0, 630]
+    z_from_floor: [0, 45]
+    colour: "#8a7256"
+    note: >
+      Under the bulk drawer only - it stops at 3250 so the dog crate can stand
+      on the van floor. Bolts to the right seat rail at Y +500.
+
   - name: kitchen_drawer
     type: carcass
     thickness: 12
@@ -647,17 +712,22 @@ modules:
     divisions: 1
     x: [2420, 4157]
     y: [-630, -260]
-    z_from_floor: [0, 585]
+    z_from_floor: [45, 585]
     colour: "#4c7a99"
     motion:
       kind: slide
       axis: x
-      amount: 1600
-      label: Kitchen — slide out
+      amount: 1737
+      label: Kitchen - slide out
       note: >
-        1600 of 1737 out, so the whole worktop is clear of the rear doors.
-        Full-extension slides plus a drop-down leg at the outer end.
+        FULL extension - all 1737 of it, so the unit is clear of the van and
+        carried entirely by the slides. That is 80 kg at full reach: it needs
+        industrial slides and a drop-down leg at the outer end, not furniture
+        hardware. See the slide notes on each drawer.
     note: >
+      SLIDES: 1737 of travel carrying ~80 kg at full reach. Industrial only -
+      heyman.cz DA4140/DA4160 class - plus a drop-down leg at the outer end.
+      Furniture hardware stops at 1500.
       370 x 585 x 1737 slide-out galley. Left side so the cook stands clear of
       the dog's route. Open-topped carcass: the worktop, the stove bay and the
       sink bay are separate pieces below. 346 internal width is the number that
@@ -782,13 +852,13 @@ modules:
     divide_axis: x
     x: [3730, 4130]
     y: [-618, -272]
-    z_from_floor: [12, 443]
+    z_from_floor: [57, 443]
     colour: "#6f97b0"
     motion:
       kind: slide
       axis: y
-      amount: 330
-      label: Kitchen — pans drawer
+      amount: 346
+      label: Kitchen - pans drawer
       note: >
         INTERLOCK: all three side drawers open towards the centreline, so they
         can only be opened once the unit is out. Pulled at rest they would run
@@ -811,7 +881,7 @@ modules:
     divisions: 1
     x: [3280, 3710]
     y: [-618, -272]
-    z_from_floor: [12, 373]
+    z_from_floor: [57, 373]
     colour: "#6f97b0"
     note: >
       Under the sink, so it is the shallowest bay - 406 x 322 x 337 internal.
@@ -824,7 +894,7 @@ modules:
     parent: kitchen_drawer
     x: [3280, 3710]
     y: [-284, -272]
-    z_from_floor: [12, 373]
+    z_from_floor: [57, 373]
     colour: "#8fb3c8"
     motion:
       kind: hinge
@@ -847,7 +917,7 @@ modules:
     parent: kitchen_drawer
     x: [3300, 3620]
     y: [-600, -380]
-    z_from_floor: [24, 304]
+    z_from_floor: [69, 349]
     colour: "#c8ced6"
     note: >
       Vango Jerrycan 10 L: 320 x 220 x 280, rigid HDPE, 0.45 kg empty and
@@ -866,7 +936,7 @@ modules:
     z_from_floor: [585, 755]
     colour: "#d8dce2"
     motion:
-      kind: slide
+      kind: lift
       axis: z
       amount: -400
       travel: 1
@@ -898,13 +968,13 @@ modules:
     divide_axis: x
     x: [2432, 3280]
     y: [-618, -272]
-    z_from_floor: [12, 567]
+    z_from_floor: [57, 567]
     colour: "#7fae95"
     motion:
       kind: slide
       axis: y
-      amount: 330
-      label: Kitchen — food drawer
+      amount: 346
+      label: Kitchen - food drawer
     note: >
       FOOD. The big one, 848 x 346 x 555 in three bays — about 160 L. It is the
       section closest to the van when the unit is deployed, which is what you
@@ -920,14 +990,17 @@ modules:
     divide_axis: x
     x: [2420, 4157]
     y: [-260, 0]
-    z_from_floor: [0, 585]
+    z_from_floor: [45, 585]
     colour: "#6f9e63"
     motion:
       kind: slide
       axis: x
-      amount: 1300
+      amount: 1737
       label: Clothes drawer
     note: >
+      SLIDES: 1737 at ~50 kg, also past the 1500 retail ceiling. If you do not
+      want industrial slides, shorten this drawer to 1500 and lose one bay -
+      it is the easiest thing in the van to shorten.
       FOUR TOP-FILLED COMPARTMENTS of 419 x 236 x 561, about 55 L each. Open
       topped and loaded from above with the drawer pulled out — which is the
       only way to load it anyway, since the bed deck is 585 above the floor and
@@ -942,14 +1015,16 @@ modules:
     divisions: 1
     x: [2420, 3250]
     y: [0, 630]
-    z_from_floor: [0, 585]
+    z_from_floor: [45, 585]
     colour: "#b9772f"
     motion:
       kind: slide
       axis: x
-      amount: 1300
+      amount: 830
       label: Bulk drawer
     note: >
+      SLIDES: 830 at ~40 kg, comfortably inside off-the-shelf - a lockable
+      800 mm plnovysuv pair. The cheapest hardware in the build.
       ONE BIG TOP-FILLED BOX, 806 x 606 x 561 - 274 L, undivided on purpose.
       The awkward-shapes drawer: recovery gear, a folded chair, the dog ramp,
       boots, the tent. Anything you divide in here you will regret the first
@@ -965,7 +1040,9 @@ modules:
     colour: "#8a5a2b"
     note: >
       Alu Deluxe size L, 910 x 610 x 580. Hard against the rear doors, so its
-      front entrance opens straight out of the back. 5 mm under the deck,
+      front entrance opens straight out of the back. It stands on the VAN FLOOR
+      through the opening in the base frame - 580 tall in 585 of space leaves no
+      room to put it on a 45 mm plinth as well. 5 mm under the deck,
       10 mm each side. Rear sill is 535 above ground - plan a ramp.
 
   # -------------------------------------------------------------------------
@@ -1060,9 +1137,11 @@ modules:
     motion:
       kind: slide
       axis: x
-      amount: 800
+      amount: 1630
       label: Side locker (left)
     note: >
+      SLIDES: 1630 but only ~15 kg. Light enough for a 1500 pair with the last
+      130 mm staying in, which for a bin you reach into is fine.
       Bin sitting on top of the wheel arch, hung off the deck fore and aft of
       it. 9 mm ply — 12 would eat a fifth of a 120 mm bin. Three bays of
       102 x 247 x 531, about 13 L each. Open at the rear end: a 1630 tunnel you
@@ -1082,7 +1161,7 @@ modules:
     motion:
       kind: slide
       axis: x
-      amount: 800
+      amount: 1630
       label: Side locker (right)
     note: Mirror of the left. Three bays, about 13 L each, rear access.
 

@@ -501,7 +501,7 @@ func (m Module) FaceOpen(face string) bool {
 // gets to at t=1: millimetres along Axis for a slide, degrees about Axis for a
 // hinge. A hinge turns about the part's Pivot, which the model computes.
 type Motion struct {
-	Kind   string  `yaml:"kind" json:"kind"`     // slide | hinge
+	Kind   string  `yaml:"kind" json:"kind"`     // slide | lift | hinge
 	Axis   string  `yaml:"axis" json:"axis"`     // x | y | z
 	Amount float64 `yaml:"amount" json:"amount"` // mm for slide, degrees for hinge
 	Label  string  `yaml:"label,omitempty" json:"label,omitempty"`
@@ -962,6 +962,18 @@ func (s *Spec) validateModules() error {
 		if err := m.Motion.validate("modules[" + m.Name + "].motion"); err != nil {
 			return err
 		}
+		// A drawer runs on rails, so it cannot travel further than it is long:
+		// past that there is nothing left in the carcass to hold it up. Things
+		// that are lifted out rather than run out use kind: lift, which has no
+		// such limit.
+		if mo := m.Motion; mo != nil && mo.Kind == "slide" {
+			span := map[string]Range{"x": m.X, "y": m.Y, "z": m.ZFromFloor}[mo.Axis]
+			if travel := math.Abs(mo.Amount); travel > span.Len()+1 {
+				return fmt.Errorf("modules[%s].motion: slides %.0fmm but is only %.0fmm long on %s. "+
+					"A drawer cannot run out further than itself — use kind: lift if it is "+
+					"taken out rather than pulled out.", m.Name, travel, span.Len(), mo.Axis)
+			}
+		}
 	}
 	byName := map[string]Module{}
 	for _, m := range s.Modules {
@@ -1029,9 +1041,24 @@ func validateCarcass(m Module) error {
 				"that is more divider than compartment", p, m.Divisions, bay, span.Len())
 		}
 	}
-	for _, r := range []Range{m.X, m.Y, m.ZFromFloor} {
-		if r.Len() <= 2*m.Thickness {
-			return fmt.Errorf("%s: %.0fmm of panel does not fit in a %.0fmm span", p, 2*m.Thickness, r.Len())
+	// Only count the panels that are actually there. A frame with no top and no
+	// bottom is 45mm tall and made of 45mm timber, and that is not a mistake.
+	for _, d := range []struct {
+		span     Range
+		lo, hi   string
+		axisName string
+	}{
+		{m.X, "front", "rear", "X"}, {m.Y, "left", "right", "Y"}, {m.ZFromFloor, "bottom", "top", "Z"},
+	} {
+		need := 0.0
+		for _, f := range []string{d.lo, d.hi} {
+			if !m.FaceOpen(f) {
+				need += m.Thickness
+			}
+		}
+		if need > 0 && d.span.Len() <= need {
+			return fmt.Errorf("%s: %.0fmm of panel does not fit in a %.0fmm span on %s",
+				p, need, d.span.Len(), d.axisName)
 		}
 	}
 	return nil
@@ -1069,9 +1096,9 @@ func (mo *Motion) validate(path string) error {
 		return nil
 	}
 	switch mo.Kind {
-	case "slide", "hinge":
+	case "slide", "lift", "hinge":
 	default:
-		return fmt.Errorf("%s: unknown kind %q (want slide or hinge)", path, mo.Kind)
+		return fmt.Errorf("%s: unknown kind %q (want slide, lift or hinge)", path, mo.Kind)
 	}
 	switch mo.Axis {
 	case "x", "y", "z":

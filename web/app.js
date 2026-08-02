@@ -181,7 +181,7 @@ function offsetFor(part) {
   let p = part;
   for (let guard = 0; p && guard < 8; guard++) {
     const mo = p.motion;
-    if (mo && mo.kind === 'slide') {
+    if (mo && (mo.kind === 'slide' || mo.kind === 'lift')) {
       const i = AXIS[mo.axis];
       v.setComponent(i, v.getComponent(i) + mo.amount * (partT.get(p.name) || 0));
     }
@@ -200,7 +200,7 @@ function applyAll() {
     const carrier = part.follows ? partsByName.get(part.follows) : null;
     const off = carrier ? offsetFor(carrier) : new THREE.Vector3();
     const mo = part.motion;
-    if (mo && mo.kind === 'slide') {
+    if (mo && (mo.kind === 'slide' || mo.kind === 'lift')) {
       const i = AXIS[mo.axis];
       off.setComponent(i, off.getComponent(i) + mo.amount * (partT.get(part.name) || 0));
     } else if (mo && mo.kind === 'hinge') {

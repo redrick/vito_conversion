@@ -609,3 +609,70 @@ func TestValidateCatchesAnUnknownModuleType(t *testing.T) {
 	mustReject(t, "an unknown module type",
 		func(s *Spec) { s.Modules[0].Type = "blob" }, "unknown type")
 }
+
+// A drawer runs on rails, so it cannot travel further than it is long. This is
+// the rule that catches the class of error where a 830 mm drawer is given
+// 1300 mm of travel and floats out of its own carcass in the animation.
+func TestValidateCatchesADrawerLongerOnTravelThanOnLength(t *testing.T) {
+	mustReject(t, "a drawer that runs out further than itself", func(s *Spec) {
+		for i := range s.Modules {
+			m := &s.Modules[i]
+			if m.Motion != nil && m.Motion.Kind == "slide" {
+				m.Motion.Amount = m.X.Len() + m.Y.Len() + m.ZFromFloor.Len() + 100
+				return
+			}
+		}
+	}, "cannot run out further than itself")
+}
+
+// ...but a lift has no rails and no such limit.
+func TestLiftMayTravelFurtherThanItsOwnThickness(t *testing.T) {
+	s := load(t)
+	found := false
+	for _, m := range s.Modules {
+		if m.Motion == nil || m.Motion.Kind != "lift" {
+			continue
+		}
+		found = true
+		span := map[string]Range{"x": m.X, "y": m.Y, "z": m.ZFromFloor}[m.Motion.Axis]
+		if math.Abs(m.Motion.Amount) <= span.Len() {
+			t.Errorf("%s is a lift but does not out-travel itself; it could just be a slide", m.Name)
+		}
+	}
+	if !found {
+		t.Skip("nothing in the shipped spec is lifted out")
+	}
+}
+
+// Every drawer should actually clear its carcass, or the compartments at the
+// far end are unreachable however the animation looks.
+func TestDrawersRunTheirFullLength(t *testing.T) {
+	s := load(t)
+	for _, m := range s.Modules {
+		if m.Motion == nil || m.Motion.Kind != "slide" {
+			continue
+		}
+		span := map[string]Range{"x": m.X, "y": m.Y, "z": m.ZFromFloor}[m.Motion.Axis]
+		if got := math.Abs(m.Motion.Amount); got < span.Len()-1 {
+			t.Errorf("%s runs %.0f of its %.0f: the last %.0fmm never leaves the carcass",
+				m.Name, got, span.Len(), span.Len()-got)
+		}
+	}
+}
+
+// An open face needs no panel, so it needs no room for one. A ladder frame is
+// 45 mm tall and made of 45 mm timber, and that is not a mistake.
+func TestCarcassWithOpenFacesNeedsNoRoomForThem(t *testing.T) {
+	m := Module{
+		Name: "frame", Type: "carcass", Thickness: 45,
+		Open: []string{"top", "bottom"},
+		X:    Range{0, 1000}, Y: Range{0, 500}, ZFromFloor: Range{0, 45},
+	}
+	if err := validateCarcass(m); err != nil {
+		t.Errorf("an open-topped, open-bottomed frame should be legal: %v", err)
+	}
+	m.Open = nil
+	if err := validateCarcass(m); err == nil {
+		t.Error("with a top and a bottom, 90mm of panel does not fit in 45mm")
+	}
+}

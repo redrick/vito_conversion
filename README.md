@@ -193,6 +193,12 @@ drawing downstream inherits the error.
 Clearance checking still uses the outer box, so nothing gets noisier. The first
 panel keeps the module's name and owns its motion; the rest follow it.
 
+`kind: slide` is validated against the module's own length: **a drawer cannot
+run out further than it is long**, because past that there is nothing left in
+the carcass holding it up. Things that are taken out rather than pulled out use
+`kind: lift`, which has no such limit. That one rule caught an 830 mm drawer
+that had been given 1300 mm of travel.
+
 `type: cylinder` with an `axis` draws a cylinder inscribed in the module's box,
 so the box stays the honest envelope and the checker needs to know nothing about
 round things. Burners and knobs are cylinders; everything else is plywood.
