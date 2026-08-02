@@ -285,6 +285,11 @@ words is legal depends on the axis, because the edge has to run along it:
 | `x` | `<left\|right>-<bottom\|top>` | a lid hinged the other way |
 | `z` | `<front\|rear>-<left\|right>` | a door, on a vertical corner |
 
+`pivot_offset` shifts the hinge line off that edge. Real hinges are offset — a
+piano hinge sits on its knuckle — and a panel folding onto a stack hinges about
+the top of what is already there. That is what makes the mattress tri-fold land
+as three layers rather than two sections in the same place.
+
 The bed infill panel is `rear-top` + 180°, which flips it face-down onto the
 deck. The water cupboard door is `front-right` + 100°. A test swings every
 vertical hinge and fails if it ends up back inside the thing it closes.

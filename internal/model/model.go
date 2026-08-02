@@ -107,6 +107,7 @@ type Metrics struct {
 	SlidingDoorClearX  [2]float64     `json:"sliding_door_clear_x"`
 	LongestFlatRun     float64        `json:"longest_flat_run"`
 	UnderRow2VolumeL   float64        `json:"under_row2_volume_l"`
+	TailgateCoverMM    float64        `json:"tailgate_cover_mm"`
 	Confidence         map[string]int `json:"confidence"`
 	TotalDims          int            `json:"total_dims"`
 }
@@ -448,6 +449,38 @@ func (m *Model) addApertures(s *spec.Spec, floorZ float64) {
 		Note: fmt.Sprintf("%.0f wide x %.0f high. Everything you build has to come in through this.",
 			rd.Width.Value, rd.Height.Value),
 	})
+
+	// The tailgate is the van, not the build, but it is the only part of the van
+	// that moves and it decides whether what you pull out of the back is under
+	// cover. So it gets geometry and a hinge like anything else.
+	if rd.Tailgate {
+		back, height := s.TailgateReach()
+		leafHW := hw + 100
+		pivot := [3]float64{rearX + rd.LeafDepth.Value, 0, rd.HingeZ.Value}
+		m.add(Part{
+			Name:    "tailgate",
+			Label:   "Tailgate",
+			Group:   GroupVehicle,
+			Colour:  colBody,
+			Opacity: 0.55,
+			Visible: true,
+			Pivot:   &pivot,
+			Mesh: geom.Box(
+				geom.Vec3{X: rearX, Y: -leafHW, Z: rd.SillZ.Value},
+				geom.Vec3{X: rearX + rd.LeafDepth.Value, Y: leafHW, Z: rd.HingeZ.Value},
+			),
+			Motion: &spec.Motion{
+				Kind: "hinge", Axis: "y", Amount: -rd.OpenDeg.Value, PivotEdge: "rear-top",
+				Label: "Tailgate",
+				Note: fmt.Sprintf("Hinged at the roof, %.0fmm above the ground. Open at %.0f° it "+
+					"reaches %.0fmm behind the rear face at %.0fmm above the ground — that is the "+
+					"roof you get over whatever is pulled out of the back.",
+					rd.HingeZ.Value, rd.OpenDeg.Value, back, height),
+			},
+			Note: fmt.Sprintf("One leaf, %.0f x %.0f, hinged at the roof. Open it covers %.0fmm "+
+				"of whatever you have slid out.", 2*leafHW, rd.HingeZ.Value-rd.SillZ.Value, back),
+		})
+	}
 
 	sd := s.Apertures.SlidingDoor
 	sign := 1.0
@@ -990,6 +1023,7 @@ func routeHeadroom(s *spec.Spec, it spec.RouteItem, floorZ, bodyHeight float64) 
 // -----------------------------------------------------------------------------
 
 func computeMetrics(s *spec.Spec, floorZ, rearX float64) Metrics {
+	tailgateCover, _ := s.TailgateReach()
 	x0 := s.Seating.Row2.XRear.Value
 	length := rearX - x0
 
@@ -1056,6 +1090,7 @@ func computeMetrics(s *spec.Spec, floorZ, rearX float64) Metrics {
 		SlidingDoorClearX:  [2]float64{sd.FrontEdgeX.Value, sd.RearEdgeX()},
 		LongestFlatRun:     math.Max(runBefore, runAfter),
 		UnderRow2VolumeL:   underVol,
+		TailgateCoverMM:    tailgateCover,
 		Confidence:         conf,
 		TotalDims:          total,
 	}

@@ -222,6 +222,11 @@ func cmdInfo(args []string) error {
 			"extra usable volume, often the cheapest in the van")
 	}
 
+	if mt.TailgateCoverMM > 0 {
+		fmt.Printf("  %-26s %8.0f mm  %s\n", "tailgate covers", mt.TailgateCoverMM,
+			"how far the open door reaches behind the rear face")
+	}
+
 	fmt.Println("\nWHEEL ARCH PROFILE (it is a dome, not a box)")
 	wa := s.WheelArches
 	for _, dx := range []float64{0, 100, 200, 300, 400} {

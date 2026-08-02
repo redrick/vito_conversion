@@ -214,6 +214,14 @@ func (w WheelArches) HeightAt(x float64) float64 {
 // -----------------------------------------------------------------------------
 
 type RearDoors struct {
+	// Tailgate: one leaf hinged at the roof rather than two barn doors. It
+	// matters more than it sounds — open, it is a roof over whatever you have
+	// pulled out of the back.
+	Tailgate  bool `yaml:"tailgate" json:"tailgate"`
+	HingeZ    Dim  `yaml:"hinge_z,omitempty" json:"hinge_z,omitempty"`
+	OpenDeg   Dim  `yaml:"open_deg,omitempty" json:"open_deg,omitempty"`
+	LeafDepth Dim  `yaml:"leaf_depth,omitempty" json:"leaf_depth,omitempty"`
+
 	Width  Dim `yaml:"width" json:"width"`
 	Height Dim `yaml:"height" json:"height"`
 	SillZ  Dim `yaml:"sill_z" json:"sill_z"`
@@ -516,6 +524,11 @@ type Motion struct {
 	// cannot drift when the box moves.
 	PivotEdge string `yaml:"pivot_edge,omitempty" json:"pivot_edge,omitempty"`
 
+	// PivotOffset shifts the hinge line off that edge. Real hinges are offset —
+	// a piano hinge sits on its knuckle, not on the arris — and a panel folding
+	// onto a stack hinges about the top of what is already there.
+	PivotOffset [3]float64 `yaml:"pivot_offset,omitempty" json:"pivot_offset,omitempty"`
+
 	// Travel is where this part has to be for the van to be driven with the
 	// seats up: 0 = as modelled, 1 = fully moved. Absent means it does not
 	// care. This is what makes "can it go back to stock" a button rather than
@@ -653,6 +666,11 @@ func (s *Spec) dims() []*Dim {
 	add("apertures.rear_doors.width", &s.Apertures.RearDoors.Width)
 	add("apertures.rear_doors.height", &s.Apertures.RearDoors.Height)
 	add("apertures.rear_doors.sill_z", &s.Apertures.RearDoors.SillZ)
+	if s.Apertures.RearDoors.Tailgate {
+		add("apertures.rear_doors.hinge_z", &s.Apertures.RearDoors.HingeZ)
+		add("apertures.rear_doors.open_deg", &s.Apertures.RearDoors.OpenDeg)
+		add("apertures.rear_doors.leaf_depth", &s.Apertures.RearDoors.LeafDepth)
+	}
 	add("apertures.sliding_door.width", &s.Apertures.SlidingDoor.Width)
 	add("apertures.sliding_door.height", &s.Apertures.SlidingDoor.Height)
 	add("apertures.sliding_door.front_edge_x", &s.Apertures.SlidingDoor.FrontEdgeX)
@@ -1160,12 +1178,17 @@ func (mo Motion) edgeParts(path string) (side, height string, err error) {
 // and high X faces, left/right the low and high Y faces, bottom/top the Z ones.
 // Whatever the edge does not name stays at the middle, which is the only
 // coordinate a rotation about that axis does not care about.
-func (mo Motion) PivotOf(m Module, floorZ float64) [3]float64 {
-	p := [3]float64{m.X.Mid(), m.Y.Mid(), floorZ + m.ZFromFloor.Mid()}
+func (mo Motion) PivotOf(m Module, floorZ float64) (p [3]float64) {
+	p = [3]float64{m.X.Mid(), m.Y.Mid(), floorZ + m.ZFromFloor.Mid()}
 	a, b, err := mo.edgeParts("")
 	if err != nil {
 		return p
 	}
+	defer func() {
+		for i := range p {
+			p[i] += mo.PivotOffset[i]
+		}
+	}()
 	for _, tok := range []string{a, b} {
 		switch tok {
 		case "front":
@@ -1223,6 +1246,21 @@ func (s *Spec) validateRoutes() error {
 		}
 	}
 	return nil
+}
+
+// TailgateReach is how far behind the rear face the open leaf's bottom edge
+// ends up, and how high it is there. Open, a tailgate is a roof; this says how
+// much of it there is, which is the difference between cooking in the rain and
+// not.
+func (s *Spec) TailgateReach() (back, height float64) {
+	d := s.Apertures.RearDoors
+	if !d.Tailgate {
+		return 0, 0
+	}
+	leaf := d.HingeZ.Value - d.SillZ.Value
+	rad := d.OpenDeg.Value * math.Pi / 180
+	// The bottom edge starts straight below the hinge and swings back and up.
+	return leaf * math.Sin(rad), d.HingeZ.Value - leaf*math.Cos(rad)
 }
 
 // -----------------------------------------------------------------------------

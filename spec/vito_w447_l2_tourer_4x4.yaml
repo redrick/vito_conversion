@@ -289,6 +289,27 @@ wheel_arches:
 # ---------------------------------------------------------------------------
 apertures:
   rear_doors:
+    # ONE BIG DOOR HINGED AT THE ROOF, not two barn doors. Open, it is a roof
+    # over everything you have pulled out of the back, which is why the reach
+    # below matters as much as the opening size.
+    tailgate: true
+    hinge_z:
+      value: 1900
+      confidence: estimated
+      note: >
+        Height of the tailgate hinge line above the GROUND - the roof edge at
+        the back of the van. Measure it: it sets how far back the open door
+        reaches, and therefore whether the drawers come out under cover.
+    open_deg:
+      value: 100
+      confidence: estimated
+      note: >
+        How far past vertical the gas struts hold it. 100 degrees is typical -
+        past horizontal, so the trailing edge lifts clear of your head.
+    leaf_depth:
+      value: 30
+      confidence: estimated
+      note: Thickness of the door leaf. Only affects where the hinge line sits.
     width:
       value: 1300
       confidence: published
@@ -567,12 +588,13 @@ seat_rails:
 modules:
   - name: bed_deck
     type: box
-    x: [2420, 4157]
+    x: [2820, 4157]
     y: [-710, 710]
     z_from_floor: [585, 620]
     colour: "#c8a165"
     note: >
-      1737 x 1420 sleeping deck. Width is capped by the D pillar at the rear
+      1337 x 1420 sleeping deck - the front 400 is the hatch below. Width is
+      capped by the D pillar at the rear
       doors, not by the arches — notching the last 100 mm around the pillar
       would buy about 120 mm more. Front edge clears the upright row 2 by 17 mm.
       VENTILATE IT. A mattress on a sealed deck over a cold steel floor grows
@@ -586,6 +608,41 @@ modules:
   # TWO PANELS, NOT ONE. The left one is bed; the right one is the dog's way in
   # and out. Splitting them costs nothing and means the dog does not need the
   # whole bed dismantled at three in the morning.
+  - name: bed_hatch
+    type: box
+    x: [2420, 2820]
+    y: [-710, 0]
+    z_from_floor: [585, 620]
+    colour: "#b8955f"
+    motion:
+      kind: hinge
+      axis: y
+      amount: 100
+      pivot_edge: rear-bottom
+      label: Bed hatch
+      note: >
+        Lifts like a chest lid about its rear edge, standing at 100 degrees with
+        the leading edge 1014 above the floor - well clear of the roof. Gas strut
+        or a prop; do not rely on holding it with one hand while the other is in
+        the locker.
+    note: >
+      400 x 710 of the bed deck, hinged, over the front locker. It is on the LEFT
+      half only: the right half of the deck front sits over the bulk drawer and
+      the dog's tunnel, and both of those want to stay solid.
+      IN CAMP you lift the mattress corner and the hatch. IN TRAVEL the flipped
+      infill panels lie across it, so this is not the locker you raid at a fuel
+      stop - which is exactly why the dull heavy things live in it.
+
+  - name: bed_deck_front_right
+    type: box
+    x: [2420, 2820]
+    y: [0, 710]
+    z_from_floor: [585, 620]
+    colour: "#c8a165"
+    note: >
+      The other half of the deck front, fixed. Over the bulk drawer, which needs
+      a solid lid because the dog walks under it.
+
   - name: bed_infill_row2
     type: box
     x: [1740, 2420]
@@ -631,93 +688,133 @@ modules:
       at the FOOT, so what you give up while it is open is 680 mm of width under
       one person's feet.
 
-  - name: mattress
+  # THE MATTRESS TRI-FOLDS, in two halves, and the folded blocks live on the
+  # front of the bed while you drive. Three 806 mm sections each: the outer two
+  # hinge onto the middle one, which stays put, so the stack is three layers of
+  # 80 and lands at X 2546..3352 - just behind row 2, on the deck.
+  #
+  # The head section hinges about a line 40 mm ABOVE its own top edge, because
+  # by the time it folds there is already a folded section under it. That is
+  # what pivot_offset is for, and it is the difference between a stack and two
+  # layers occupying the same space.
+  #
+  # 80 mm high-resilience foam, 40-50 kg/m3. Two halves so each block is
+  # 806 x 710 x 240 and about 8 kg - one hand. Removable washable covers; the
+  # underside is the side that gets damp.
+  - name: mattress_left_foot
     type: box
-    x: [1740, 4157]
-    y: [-710, 710]
+    x: [1740, 2546]
+    y: [-710, 0]
     z_from_floor: [620, 700]
     colour: "#b8b0c4"
     motion:
-      kind: lift
-      axis: z
-      amount: 450
+      kind: hinge
+      axis: y
+      amount: 180
+      pivot_edge: rear-top
       travel: 1
-      label: Mattress off
-      note: Lift it to see the deck — and its ventilation — underneath.
-    note: >
-      2417 x 1420 x 80. TWO HALVES, each 710 wide and tri-folding into
-      806 x 710 x 240. Driving: fold both and stand them on the REAR 806 mm of
-      the deck, where they clear the flipped-back infill panel at the front.
-      Nothing leaves the van and nothing is loose in the cabin.
-      80 mm of high-resilience foam (40-50 kg/m3) is the sweet spot here: any
-      thicker and you are paying headroom you do not have — 697 mm of sitting
-      room becomes 617 — and any thinner and you feel the deck through it.
-      Do NOT use a self-inflating mat as the permanent bed: it needs rolling
-      every morning and it traps damp against the deck. Keep one for guests.
-      Cover in a removable washable zip cover; the underside is the side that
-      gets damp, so it needs to come off and go in a machine.
+      label: Mattress - fold left
+    note: Foot section, left half. Folds back onto the middle section.
 
-  # -------------------------------------------------------------------------
-  # KITCHEN — slide-out galley, drop-in stove and sink, side drawers.
-  # -------------------------------------------------------------------------
-  # It runs out 1600 of its 1737, so the WHOLE worktop clears the rear doors
-  # and all three side drawers can open. That much overhang needs a drop-down
-  # leg at the outer end; do not rely on the slides alone with 40 kg of food
-  # and water on it. Everything below assumes you stand behind the van.
-  # ---------------------------------------------------------------------------
-  # THE BUILD SITS ON ITS OWN FRAME. Nothing behind row 2 touches the van except
-  # bolts through the seat rails, so the whole thing lifts out as one piece and
-  # the van goes back to being a Tourer in an afternoon.
-  #
-  # 45 x 45 ladder frame, notched 20 mm where it crosses the seat rails so it
-  # beds flat on the floor and locates on them. Cross members every ~430 mm.
-  # THE CRATE BAY IS LEFT OPEN on purpose: the crate is 580 tall and there is
-  # only 585 under the deck, so it stands on the van floor through the frame
-  # rather than on top of it. That one hole is worth 45 mm of headroom over the
-  # whole bed.
-  - name: base_frame_left
-    type: carcass
-    thickness: 45
-    open: [top, bottom]
-    divisions: 4
-    divide_axis: x
-    x: [2420, 4157]
-    y: [-630, 0]
-    z_from_floor: [0, 45]
-    colour: "#8a7256"
+  - name: mattress_left_mid
+    type: box
+    x: [2546, 3352]
+    y: [-710, 0]
+    z_from_floor: [620, 700]
+    colour: "#b8b0c4"
     note: >
-      Under the galley and the clothes drawer. Bolts to the left seat rail at
-      Y -500. Everything above it is screwed to the frame, not to the van.
-      Stops at Y -630 because below the arch tops that is all the width there
-      is - the side lockers hang off the deck instead and need no frame.
+      Middle section, left half. It never moves - it is the base of the folded
+      stack, and it sits on the deck whether the bed is made or not.
 
-  - name: base_frame_right
+  - name: mattress_left_head
+    type: box
+    x: [3352, 4157]
+    y: [-710, 0]
+    z_from_floor: [620, 700]
+    colour: "#b8b0c4"
+    motion:
+      kind: hinge
+      axis: y
+      amount: -180
+      pivot_edge: front-top
+      pivot_offset: [0, 0, 40]
+      travel: 1
+      label: Mattress - fold left head
+    note: Head section, left half. Folds forward onto the foot section.
+
+  - name: mattress_right_foot
+    type: box
+    x: [1740, 2546]
+    y: [0, 710]
+    z_from_floor: [620, 700]
+    colour: "#c4bcd0"
+    motion:
+      kind: hinge
+      axis: y
+      amount: 180
+      pivot_edge: rear-top
+      travel: 1
+      label: Mattress - fold right
+    note: >
+      Foot section, right half. This is also the piece you fold back on its own
+      to let the dog out of the sliding door without touching the other half.
+
+  - name: mattress_right_mid
+    type: box
+    x: [2546, 3352]
+    y: [0, 710]
+    z_from_floor: [620, 700]
+    colour: "#c4bcd0"
+    note: Middle section, right half. Base of the right stack.
+
+  - name: mattress_right_head
+    type: box
+    x: [3352, 4157]
+    y: [0, 710]
+    z_from_floor: [620, 700]
+    colour: "#c4bcd0"
+    motion:
+      kind: hinge
+      axis: y
+      amount: -180
+      pivot_edge: front-top
+      pivot_offset: [0, 0, 40]
+      travel: 1
+      label: Mattress - fold right head
+    note: Head section, right half.
+
+  - name: front_locker
     type: carcass
-    thickness: 45
-    open: [top, bottom]
+    thickness: 12
+    open: [top]
     divisions: 2
-    divide_axis: x
-    x: [2420, 3250]
-    y: [0, 630]
-    z_from_floor: [0, 45]
-    colour: "#8a7256"
+    divide_axis: y
+    x: [2420, 2807]
+    y: [-630, 0]
+    z_from_floor: [45, 585]
+    colour: "#7a8b5f"
     note: >
-      Under the bulk drawer only - it stops at 3250 so the dog crate can stand
-      on the van floor. Bolts to the right seat rail at Y +500.
+      363 x 606 x 516 internal in two bays, about 113 L, FIXED - no slides, no
+      moving parts, nothing to go wrong. Straight down from the bed hatch above
+      it, so it is where the heavy dull things live: tools, spares, levelling
+      ramps, the awning, recovery kit. Things you get out at camp, not at a
+      fuel stop.
+      Two bays because 606 across is a long reach down a 516 deep hole; split
+      it and you can find things.
 
   - name: kitchen_drawer
     type: carcass
     thickness: 12
     open: [top]
     divisions: 1
-    x: [2420, 4157]
+    x: [2807, 4157]
     y: [-630, -260]
     z_from_floor: [45, 585]
     colour: "#4c7a99"
     motion:
       kind: slide
       axis: x
-      amount: 1737
+      amount: 1350
       label: Kitchen - slide out
       note: >
         FULL extension - all 1737 of it, so the unit is clear of the van and
@@ -725,10 +822,10 @@ modules:
         industrial slides and a drop-down leg at the outer end, not furniture
         hardware. See the slide notes on each drawer.
     note: >
-      SLIDES: 1737 of travel carrying ~80 kg at full reach. Industrial only -
-      heyman.cz DA4140/DA4160 class - plus a drop-down leg at the outer end.
-      Furniture hardware stops at 1500.
-      370 x 585 x 1737 slide-out galley. Left side so the cook stands clear of
+      SLIDES: 1350 full extension, ~70 kg. Lockable 120 kg/pair three-part
+      slides, 1 999 Kc at isix.cz - and a drop-down leg at the outer end.
+      1350 is what buys off-the-shelf hardware instead of industrial.
+      370 x 585 x 1350 slide-out galley. Left side so the cook stands clear of
       the dog's route. Open-topped carcass: the worktop, the stove bay and the
       sink bay are separate pieces below. 346 internal width is the number that
       governs everything in here — the sink is 310 wide, so there is 18 mm of
@@ -737,7 +834,7 @@ modules:
   - name: kitchen_worktop_prep
     type: box
     parent: kitchen_drawer
-    x: [2432, 3280]
+    x: [2819, 3280]
     y: [-618, -272]
     z_from_floor: [567, 585]
     colour: "#d8c39a"
@@ -964,9 +1061,9 @@ modules:
     parent: kitchen_drawer
     thickness: 12
     open: [top]
-    divisions: 3
+    divisions: 2
     divide_axis: x
-    x: [2432, 3280]
+    x: [2819, 3280]
     y: [-618, -272]
     z_from_floor: [57, 567]
     colour: "#7fae95"
@@ -986,22 +1083,22 @@ modules:
     type: carcass
     thickness: 12
     open: [top]
-    divisions: 4
+    divisions: 3
     divide_axis: x
-    x: [2420, 4157]
+    x: [2807, 4157]
     y: [-260, 0]
     z_from_floor: [45, 585]
     colour: "#6f9e63"
     motion:
       kind: slide
       axis: x
-      amount: 1737
+      amount: 1350
       label: Clothes drawer
     note: >
-      SLIDES: 1737 at ~50 kg, also past the 1500 retail ceiling. If you do not
-      want industrial slides, shorten this drawer to 1500 and lose one bay -
-      it is the easiest thing in the van to shorten.
-      FOUR TOP-FILLED COMPARTMENTS of 419 x 236 x 561, about 55 L each. Open
+      SLIDES: 1350 full extension at ~40 kg. Off-the-shelf lockable pair.
+      THREE TOP-FILLED COMPARTMENTS of 434 x 236 x 516, about 53 L each -
+      three big bays beat four cramped ones, and 1350 is what the slides cost
+      sensibly. Open
       topped and loaded from above with the drawer pulled out — which is the
       only way to load it anyway, since the bed deck is 585 above the floor and
       sits directly over it. One bay per person per trip length is the way to
@@ -1130,18 +1227,17 @@ modules:
     open: [rear]
     divisions: 3
     divide_axis: x
-    x: [2420, 4050]
+    x: [2700, 4050]
     y: [-760, -640]
     z_from_floor: [320, 585]
     colour: "#8e7fa8"
     motion:
       kind: slide
       axis: x
-      amount: 1630
+      amount: 1350
       label: Side locker (left)
     note: >
-      SLIDES: 1630 but only ~15 kg. Light enough for a 1500 pair with the last
-      130 mm staying in, which for a bin you reach into is fine.
+      SLIDES: 1350 full extension, ~12 kg. The cheapest pair in the catalogue.
       Bin sitting on top of the wheel arch, hung off the deck fore and aft of
       it. 9 mm ply — 12 would eat a fifth of a 120 mm bin. Three bays of
       102 x 247 x 531, about 13 L each. Open at the rear end: a 1630 tunnel you
@@ -1154,14 +1250,14 @@ modules:
     open: [rear]
     divisions: 3
     divide_axis: x
-    x: [2420, 4050]
+    x: [2700, 4050]
     y: [640, 760]
     z_from_floor: [320, 585]
     colour: "#8e7fa8"
     motion:
       kind: slide
       axis: x
-      amount: 1630
+      amount: 1350
       label: Side locker (right)
     note: Mirror of the left. Three bays, about 13 L each, rear access.
 
@@ -1226,7 +1322,7 @@ routes:
         than crouching through the front.
       requires:
         - { part: bed_infill_dog_gate, at: 1 }
-        - { part: mattress, at: 1 }
+        - { part: mattress_right_foot, at: 1 }
         - { part: bulk_drawer, at: 1 }
       gates:
         - { name: crate side entrance, width: 760, height: 430 }

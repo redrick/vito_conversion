@@ -4,6 +4,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -674,5 +675,63 @@ func TestCarcassWithOpenFacesNeedsNoRoomForThem(t *testing.T) {
 	m.Open = nil
 	if err := validateCarcass(m); err == nil {
 		t.Error("with a top and a bottom, 90mm of panel does not fit in 45mm")
+	}
+}
+
+// pivot_offset shifts the hinge line off the named edge. It has to survive
+// being returned — a deferred write to an unnamed result is discarded, which
+// is exactly how this went wrong the first time and why the offset silently
+// did nothing.
+func TestPivotOffsetIsActuallyApplied(t *testing.T) {
+	m := Module{X: Range{100, 500}, Y: Range{-200, 200}, ZFromFloor: Range{10, 90}}
+	plain := Motion{Kind: "hinge", Axis: "y", Amount: 180, PivotEdge: "front-top"}
+	offset := plain
+	offset.PivotOffset = [3]float64{5, -7, 40}
+
+	a, b := plain.PivotOf(m, 1000), offset.PivotOf(m, 1000)
+	want := [3]float64{a[0] + 5, a[1] - 7, a[2] + 40}
+	if b != want {
+		t.Errorf("pivot with offset = %v, want %v (plain was %v)", b, want, a)
+	}
+}
+
+// The mattress tri-fold only works if the second flap hinges about the top of
+// the first, which is the whole reason pivot_offset exists. Assert the stack
+// really is three layers and not two sections in the same place.
+func TestFoldedSectionsStackRatherThanCollide(t *testing.T) {
+	s := load(t)
+	floorZ := s.Interior.FloorTopZ.Value
+	tops := map[float64]int{}
+	base := 0.0
+	for _, m := range s.Modules {
+		if !strings.HasPrefix(m.Name, "mattress_left_") {
+			continue
+		}
+		if m.Motion == nil {
+			base = m.ZFromFloor[1]
+			continue
+		}
+		p := m.Motion.PivotOf(m, floorZ)
+		lo := 2*p[2] - (floorZ + m.ZFromFloor[1]) - floorZ
+		tops[math.Round(lo)]++
+	}
+	if base == 0 {
+		t.Skip("no static mattress section in the shipped spec")
+	}
+	for z, n := range tops {
+		if n > 1 {
+			t.Errorf("%d folded sections all land at %g — they are inside each other", n, z)
+		}
+	}
+	if len(tops) != 2 {
+		t.Fatalf("expected two folding sections, got %d", len(tops))
+	}
+	var zs []float64
+	for z := range tops {
+		zs = append(zs, z)
+	}
+	sort.Float64s(zs)
+	if zs[0] != base || zs[1] != base+80 {
+		t.Errorf("stack lands at %v; want %g then %g — three layers of 80", zs, base, base+80)
 	}
 }
