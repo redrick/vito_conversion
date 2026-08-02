@@ -537,8 +537,14 @@ func TestMovesWithIsNotContainment(t *testing.T) {
 		if host.Name == "" {
 			t.Fatalf("%s moves with %q, which does not exist", m.Name, m.MovesWith)
 		}
-		if m.ZFromFloor[1] <= host.ZFromFloor[1] {
-			t.Errorf("%s fits inside %s, so it should be a parent, not moves_with",
+		// The real invariant: if it were wholly inside its host, `parent` would
+		// be the right word and containment would be worth checking. Sitting on
+		// top of the host, or beside it, is what moves_with is for.
+		inside := m.X[0] >= host.X[0]-1 && m.X[1] <= host.X[1]+1 &&
+			m.Y[0] >= host.Y[0]-1 && m.Y[1] <= host.Y[1]+1 &&
+			m.ZFromFloor[0] >= host.ZFromFloor[0]-1 && m.ZFromFloor[1] <= host.ZFromFloor[1]+1
+		if inside {
+			t.Errorf("%s is wholly inside %s, so it should be a parent, not moves_with",
 				m.Name, host.Name)
 		}
 	}
@@ -645,12 +651,15 @@ func TestLiftMayTravelFurtherThanItsOwnThickness(t *testing.T) {
 	}
 }
 
-// Every drawer should actually clear its carcass, or the compartments at the
-// far end are unreachable however the animation looks.
+// Every DRAWER should clear its carcass, or the compartments at the far end are
+// unreachable however the animation looks. Scoped to carcasses: those are the
+// boxes you build and reach into. Other things slide for other reasons — a
+// folded mattress stack gets shoved 300 mm off a hatch and that is not a
+// drawer failing to open.
 func TestDrawersRunTheirFullLength(t *testing.T) {
 	s := load(t)
 	for _, m := range s.Modules {
-		if m.Motion == nil || m.Motion.Kind != "slide" {
+		if m.Motion == nil || m.Motion.Kind != "slide" || !m.IsCarcass() {
 			continue
 		}
 		span := map[string]Range{"x": m.X, "y": m.Y, "z": m.ZFromFloor}[m.Motion.Axis]
@@ -733,5 +742,60 @@ func TestFoldedSectionsStackRatherThanCollide(t *testing.T) {
 	sort.Float64s(zs)
 	if zs[0] != base || zs[1] != base+80 {
 		t.Errorf("stack lands at %v; want %g then %g — three layers of 80", zs, base, base+80)
+	}
+}
+
+// A motion that declares what has to move first must name things that exist,
+// and must not name itself.
+func TestValidateCatchesAMotionRequiringNothingReal(t *testing.T) {
+	mustReject(t, "a motion requiring a module that does not exist", func(s *Spec) {
+		for i := range s.Modules {
+			if s.Modules[i].Motion != nil {
+				s.Modules[i].Motion.Requires = []Requires{{Part: "no_such_thing", At: 1}}
+				return
+			}
+		}
+	}, "requires unknown module")
+}
+
+func TestValidateCatchesAMotionRequiringItself(t *testing.T) {
+	mustReject(t, "a motion requiring itself", func(s *Spec) {
+		for i := range s.Modules {
+			if s.Modules[i].Motion != nil {
+				s.Modules[i].Motion.Requires = []Requires{{Part: s.Modules[i].Name, At: 1}}
+				return
+			}
+		}
+	}, "requires itself")
+}
+
+// The bed hatch is the case this exists for: folded, the mattress stack still
+// covers part of it, so the hatch has to move the stack as well as the flaps.
+func TestHatchRequiresEverythingThatCoversIt(t *testing.T) {
+	s := load(t)
+	var hatch Module
+	for _, m := range s.Modules {
+		if m.Name == "bed_hatch" {
+			hatch = m
+		}
+	}
+	if hatch.Name == "" {
+		t.Skip("no bed hatch in the shipped spec")
+	}
+	required := map[string]bool{}
+	for _, r := range hatch.Motion.Requires {
+		required[r.Part] = true
+	}
+	for _, m := range s.Modules {
+		if !strings.HasPrefix(m.Name, "mattress_") {
+			continue
+		}
+		// Only the sections that actually sit over the hatch in plan.
+		if m.X.Overlaps(hatch.X, 1) && m.Y.Overlaps(hatch.Y, 1) && !required[m.Name] {
+			t.Errorf("%s covers the hatch but the hatch does not move it", m.Name)
+		}
+	}
+	if len(required) == 0 {
+		t.Error("the hatch requires nothing, so pressing it would lift the mattress with it")
 	}
 }

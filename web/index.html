@@ -22,29 +22,8 @@
         <p id="veh-sub" class="sub"></p>
       </header>
 
-      <section>
-        <h2>Build envelope</h2>
-        <dl id="metrics"></dl>
-      </section>
-
-      <section id="findings-section" class="hidden">
-        <h2>Clearance <span id="findings-count" class="badge"></span></h2>
-        <ul id="findings-list"></ul>
-      </section>
-
-      <section>
-        <h2>Section</h2>
-        <div class="views" id="section-axis">
-          <button data-axis="off" class="active">Off</button>
-          <button data-axis="x">X</button>
-          <button data-axis="y">Y</button>
-          <button data-axis="z">Z</button>
-        </div>
-        <input type="range" id="section-pos" min="0" max="1000" value="500" disabled>
-        <label class="toggle"><input type="checkbox" id="section-flip"> Flip side</label>
-        <div id="section-readout" class="readout"></div>
-      </section>
-
+      <!-- Animate comes first and does not collapse: it is what the model is
+           for. Everything below it folds away so it can have the screen. -->
       <section id="anim-section" class="hidden">
         <h2>Animate</h2>
         <p class="sub">Static geometry cannot tell you whether it clears. Watch it move.</p>
@@ -55,13 +34,8 @@
         <div id="anim-readout" class="readout"></div>
       </section>
 
-      <section>
-        <h2>Parts</h2>
-        <div id="layers"></div>
-      </section>
-
-      <section>
-        <h2>View</h2>
+      <details class="panel" open>
+        <summary>View</summary>
         <div class="views">
           <button data-view="iso">Iso</button>
           <button data-view="side">Side</button>
@@ -73,13 +47,41 @@
         <label class="toggle"><input type="checkbox" id="opt-grid" checked> Ground grid</label>
         <label class="toggle"><input type="checkbox" id="opt-floorref" checked> Measure from floor</label>
         <button id="btn-reload" class="wide">Reload spec</button>
-      </section>
+      </details>
 
-      <section id="calib-section">
-        <h2>Needs measuring <span id="calib-count" class="badge"></span></h2>
+      <details class="panel hidden" id="findings-section">
+        <summary>Clearance <span id="findings-count" class="badge"></span></summary>
+        <ul id="findings-list"></ul>
+      </details>
+
+      <details class="panel">
+        <summary>Parts</summary>
+        <div id="layers"></div>
+      </details>
+
+      <details class="panel">
+        <summary>Build envelope</summary>
+        <dl id="metrics"></dl>
+      </details>
+
+      <details class="panel">
+        <summary>Section</summary>
+        <div class="views" id="section-axis">
+          <button data-axis="off" class="active">Off</button>
+          <button data-axis="x">X</button>
+          <button data-axis="y">Y</button>
+          <button data-axis="z">Z</button>
+        </div>
+        <input type="range" id="section-pos" min="0" max="1000" value="500" disabled>
+        <label class="toggle"><input type="checkbox" id="section-flip"> Flip side</label>
+        <div id="section-readout" class="readout"></div>
+      </details>
+
+      <details class="panel" id="calib-section">
+        <summary>Needs measuring <span id="calib-count" class="badge"></span></summary>
         <p class="sub">Estimated dimensions. Verify before cutting.</p>
         <ul id="calib-list"></ul>
-      </section>
+      </details>
     </aside>
 
     <main id="stage">

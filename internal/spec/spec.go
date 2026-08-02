@@ -529,6 +529,12 @@ type Motion struct {
 	// onto a stack hinges about the top of what is already there.
 	PivotOffset [3]float64 `yaml:"pivot_offset,omitempty" json:"pivot_offset,omitempty"`
 
+	// Requires names other parts that have to move out of the way first, with
+	// where they have to get to. A hatch in the bed cannot open until the
+	// mattress over it has folded and shifted; saying so here means the button
+	// does the whole job instead of leaving you to remember the order.
+	Requires []Requires `yaml:"requires,omitempty" json:"requires,omitempty"`
+
 	// Travel is where this part has to be for the van to be driven with the
 	// seats up: 0 = as modelled, 1 = fully moved. Absent means it does not
 	// care. This is what makes "can it go back to stock" a button rather than
@@ -998,6 +1004,19 @@ func (s *Spec) validateModules() error {
 		byName[m.Name] = m
 	}
 	for _, m := range s.Modules {
+		if m.Motion == nil {
+			continue
+		}
+		for _, r := range m.Motion.Requires {
+			if _, ok := byName[r.Part]; !ok {
+				return fmt.Errorf("modules[%s].motion: requires unknown module %q", m.Name, r.Part)
+			}
+			if r.Part == m.Name {
+				return fmt.Errorf("modules[%s].motion: requires itself", m.Name)
+			}
+		}
+	}
+	for _, m := range s.Modules {
 		if m.Parent != "" && m.MovesWith != "" {
 			return fmt.Errorf("modules[%s]: pick one of parent and moves_with — parent already "+
 				"means it moves with", m.Name)
@@ -1138,6 +1157,11 @@ func (mo *Motion) validate(path string) error {
 	}
 	if mo.Travel != nil && (*mo.Travel < 0 || *mo.Travel > 1) {
 		return fmt.Errorf("%s: travel %g is outside 0..1", path, *mo.Travel)
+	}
+	for _, r := range mo.Requires {
+		if r.At < 0 || r.At > 1 {
+			return fmt.Errorf("%s: requires[%s].at %g is outside 0..1", path, r.Part, r.At)
+		}
 	}
 	return nil
 }

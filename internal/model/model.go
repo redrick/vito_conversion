@@ -756,6 +756,16 @@ func (m *Model) addModules(s *spec.Spec, floorZ float64) {
 		if host := mod.Parent + mod.MovesWith; host != "" {
 			follows = "module_" + host
 		}
+		// Requirements name modules; parts are prefixed. Resolve once, here.
+		if mod.Motion != nil && len(mod.Motion.Requires) > 0 {
+			resolved := *mod.Motion
+			resolved.Requires = nil
+			for _, r := range mod.Motion.Requires {
+				resolved.Requires = append(resolved.Requires,
+					spec.Requires{Part: "module_" + r.Part, At: r.At})
+			}
+			mod.Motion = &resolved
+		}
 		var pivot *[3]float64
 		if mod.Motion != nil && mod.Motion.Kind == "hinge" {
 			p := mod.Motion.PivotOf(mod, floorZ)

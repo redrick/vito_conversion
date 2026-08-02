@@ -620,7 +620,17 @@ modules:
       amount: 100
       pivot_edge: rear-bottom
       label: Bed hatch
+      requires:
+        - { part: mattress_left_foot, at: 1 }
+        - { part: mattress_left_head, at: 1 }
+        - { part: mattress_left_mid, at: 1 }
       note: >
+        THE BUTTON DOES THE WHOLE JOB. The left half of the mattress folds as if
+        for driving and the folded stack slides 300 back, and only then does the
+        hatch lift - because folded, the stack still sits on 274 mm of it. The
+        right half of the bed never moves, so if someone is asleep on that side
+        they stay asleep.
+
         Lifts like a chest lid about its rear edge, standing at 100 degrees with
         the leading edge 1014 above the floor - well clear of the roof. Gas strut
         or a prop; do not rely on holding it with one hand while the other is in
@@ -703,6 +713,7 @@ modules:
   # underside is the side that gets damp.
   - name: mattress_left_foot
     type: box
+    moves_with: mattress_left_mid
     x: [1740, 2546]
     y: [-710, 0]
     z_from_floor: [620, 700]
@@ -722,12 +733,23 @@ modules:
     y: [-710, 0]
     z_from_floor: [620, 700]
     colour: "#b8b0c4"
+    motion:
+      kind: slide
+      axis: x
+      amount: 300
+      label: Mattress - stack back (left)
+      note: >
+        Shoves the folded stack 300 back off the bed hatch. Folded, the stack
+        sits at 2546..3352 and the hatch is 2420..2820, so folding alone is not
+        enough to open it - the blocks have to move as well.
     note: >
-      Middle section, left half. It never moves - it is the base of the folded
-      stack, and it sits on the deck whether the bed is made or not.
+      Middle section, left half. Base of the folded stack: it stays put while
+      the other two fold onto it, then the whole stack slides back if you need
+      the hatch.
 
   - name: mattress_left_head
     type: box
+    moves_with: mattress_left_mid
     x: [3352, 4157]
     y: [-710, 0]
     z_from_floor: [620, 700]
@@ -744,6 +766,7 @@ modules:
 
   - name: mattress_right_foot
     type: box
+    moves_with: mattress_right_mid
     x: [1740, 2546]
     y: [0, 710]
     z_from_floor: [620, 700]
@@ -765,10 +788,16 @@ modules:
     y: [0, 710]
     z_from_floor: [620, 700]
     colour: "#c4bcd0"
+    motion:
+      kind: slide
+      axis: x
+      amount: 300
+      label: Mattress - stack back (right)
     note: Middle section, right half. Base of the right stack.
 
   - name: mattress_right_head
     type: box
+    moves_with: mattress_right_mid
     x: [3352, 4157]
     y: [0, 710]
     z_from_floor: [620, 700]

@@ -139,6 +139,9 @@ Blockers exit non-zero, so this drops straight into a pre-commit hook or CI.
 
 `make serve`, then <http://127.0.0.1:8080>.
 
+The sidebar leads with **Animate**; everything below it is a collapsible panel
+and remembers whether you left it open.
+
 - **Section tool** — cut on X, Y or Z with the slider. Cutting on X reads out the
   true interior width at the floor, the widest point, the height and the arch
   height *at that station*. This is the tool for deciding what is what exactly.
@@ -284,6 +287,12 @@ words is legal depends on the axis, because the edge has to run along it:
 | `y` | `<front\|rear>-<bottom\|top>` | a lid or a flap |
 | `x` | `<left\|right>-<bottom\|top>` | a lid hinged the other way |
 | `z` | `<front\|rear>-<left\|right>` | a door, on a vertical corner |
+
+A motion can also declare `requires` — other modules that have to move out of
+the way first, and where to. The button then does the whole job in order, and
+puts them back on the way in. The bed hatch is the case it exists for: the
+mattress over it has to fold *and* the folded stack has to shift, because folded
+it still covers 274 mm of the hatch.
 
 `pivot_offset` shifts the hinge line off that edge. Real hinges are offset — a
 piano hinge sits on its knuckle — and a panel folding onto a stack hinges about

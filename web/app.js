@@ -415,7 +415,24 @@ function buildAnimations() {
     const b = makeButton(motions, p.motion.label || p.label, (btn) => {
       const open = !btn.classList.contains('active');
       btn.classList.toggle('active', open);
-      tweenPart(p.name, open ? 1 : 0, 850);
+      // Whatever it says has to move first, moves first — and goes back last.
+      // A hatch under a mattress is not one button's worth of work unless the
+      // button knows that.
+      const needs = p.motion.requires || [];
+      const setNeeds = (t) => {
+        for (const r of needs) {
+          tweenPart(r.part, t, 800);
+          const nb = document.querySelector(`button[data-motion="${r.part}"]`);
+          if (nb) nb.classList.toggle('active', t > 0);
+        }
+      };
+      if (open) {
+        setNeeds(1);
+        setTimeout(() => tweenPart(p.name, 1, 850), needs.length ? 900 : 0);
+      } else {
+        tweenPart(p.name, 0, 850);
+        if (needs.length) setTimeout(() => setNeeds(0), 900);
+      }
       const unit = p.motion.kind === 'hinge' ? '°' : ' mm';
       readout.innerHTML = `<b>${p.motion.label || p.label}</b>\n` +
         `${p.motion.kind} ${p.motion.axis.toUpperCase()} ${Math.round(p.motion.amount)}${unit}\n\n` +
@@ -449,6 +466,16 @@ function resetAnimations() {
 }
 
 document.getElementById('btn-anim-reset').addEventListener('click', resetAnimations);
+
+// --- panels ---------------------------------------------------------------
+// Which panels you keep open is a working preference, so it survives a reload.
+
+for (const d of document.querySelectorAll('details.panel')) {
+  const key = `vito.panel.${d.id || d.querySelector('summary').textContent.trim()}`;
+  const saved = localStorage.getItem(key);
+  if (saved !== null) d.open = saved === '1';
+  d.addEventListener('toggle', () => localStorage.setItem(key, d.open ? '1' : '0'));
+}
 
 // --- sidebar --------------------------------------------------------------
 
