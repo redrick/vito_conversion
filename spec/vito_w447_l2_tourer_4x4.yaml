@@ -1,0 +1,502 @@
+# Mercedes-Benz Vito W447 — Tourer, Long (L2), 4x4, MY2021/22
+#
+# ALL DIMENSIONS IN MILLIMETRES.
+#
+# COORDINATE SYSTEM
+#   X : longitudinal. X=0 at the FRONT AXLE CENTRELINE. Positive towards the REAR.
+#   Y : lateral.      Y=0 at the vehicle CENTRELINE.    Positive towards the RIGHT
+#                     (kerbside in a LHD car — the sliding-door side).
+#   Z : vertical.     Z=0 at GROUND LEVEL (unladen).     Positive UP.
+#
+#   The interior floor is NOT at Z=0. It sits at interior.floor_top_z.
+#   Anything named *_above_floor or z_from_floor is relative to that surface.
+#
+# CONFIDENCE — every dimension carries one. Read this before you cut wood:
+#   measured  : observed on THIS van by the owner. Beats everything else.
+#   published : from Mercedes-Benz published data for W447 L2. Trust it.
+#   derived   : arithmetic from other values. Trust it as far as its inputs.
+#   estimated : MY BEST ESTIMATE. Not measured, not published. VERIFY WITH A TAPE
+#               MEASURE before committing to any cut. Run `vito calibrate` for
+#               a printable checklist of exactly these values.
+#
+# The 4x4 (4MATIC) variant raises ride height over the 2WD car. Every height
+# above ground is consequently an estimate until you measure yours.
+
+meta:
+  model: Mercedes-Benz Vito W447
+  variant: Tourer
+  length_variant: L2
+  length_variant_name: Long
+  drivetrain: 4x4 (4MATIC)
+  model_year: "2021/22"
+  hand_of_drive: LHD
+  units: mm
+  spec_version: 2
+
+# ---------------------------------------------------------------------------
+# EXTERIOR — used for the context envelope (garage/ferry/parking checks).
+# ---------------------------------------------------------------------------
+exterior:
+  length_overall:
+    value: 5140
+    confidence: published
+  wheelbase:
+    value: 3200
+    confidence: published
+  front_overhang:
+    value: 883
+    confidence: published
+  rear_overhang:
+    value: 1057
+    confidence: derived
+    note: length_overall - wheelbase - front_overhang
+  width_excl_mirrors:
+    value: 1928
+    confidence: published
+  width_incl_mirrors:
+    value: 2249
+    confidence: published
+  height_overall:
+    value: 1945
+    confidence: estimated
+    note: >
+      2WD Vito is ~1910. 4x4 raises ride height. Measure roof apex to ground on
+      YOUR car, unladen, with your actual tyres. This drives every Z below.
+  track_rear:
+    value: 1620
+    confidence: estimated
+
+  # -------------------------------------------------------------------------
+  # BODY SHAPE
+  # -------------------------------------------------------------------------
+  # ILLUSTRATIVE, NOT SURVEYED. The overall length, width and height are real;
+  # the silhouette between them is hand-built to read as a Vito — short sloping
+  # bonnet, raked screen, long flat roof, near-vertical tail. Use it for
+  # orientation, parking and "will it look right", NOT for measuring against.
+  # The interior sections are the surfaces you plan to.
+  #
+  # Each station gives the body's vertical extent and half-width at that X.
+  # The normalised profile below is stretched to fit each station, then the
+  # stations are lofted together.
+  shape:
+    confidence: estimated
+    # u = y / half_width, v = (z - z_bottom) / (z_top - z_bottom)
+    profile:
+      - { u: 0.00, v: 0.00 }   # underside centre
+      - { u: 0.72, v: 0.00 }
+      - { u: 0.93, v: 0.06 }   # lower corner radius
+      - { u: 1.00, v: 0.22 }   # widest
+      - { u: 1.00, v: 0.50 }   # slab side
+      - { u: 0.98, v: 0.70 }
+      - { u: 0.93, v: 0.86 }   # shoulder
+      - { u: 0.72, v: 0.97 }   # roof corner radius
+      - { u: 0.00, v: 1.00 }   # roof centre
+    stations:
+      - { x: -883, z_bottom: 380, z_top: 1010, half_width: 845 }   # bumper face
+      - { x: -840, z_bottom: 300, z_top: 1075, half_width: 895 }   # grille
+      - { x: -700, z_bottom: 270, z_top: 1120, half_width: 935 }
+      - { x: -450, z_bottom: 258, z_top: 1150, half_width: 955 }   # bonnet, near flat
+      - { x: -150, z_bottom: 252, z_top: 1195, half_width: 962 }
+      - { x:  -20, z_bottom: 250, z_top: 1245, half_width: 963 }   # screen base
+      - { x:  260, z_bottom: 250, z_top: 1560, half_width: 964 }   # screen rakes hard
+      - { x:  560, z_bottom: 250, z_top: 1830, half_width: 964 }
+      - { x:  900, z_bottom: 252, z_top: 1925, half_width: 964 }   # roof begins
+      - { x: 1375, z_bottom: 255, z_top: 1942, half_width: 964 }
+      - { x: 2100, z_bottom: 255, z_top: 1945, half_width: 964 }   # widest, tallest
+      - { x: 3200, z_bottom: 260, z_top: 1940, half_width: 962 }
+      - { x: 3800, z_bottom: 265, z_top: 1928, half_width: 955 }
+      - { x: 4150, z_bottom: 272, z_top: 1908, half_width: 940 }
+      - { x: 4257, z_bottom: 300, z_top: 1870, half_width: 900 }   # tailgate face
+
+  wheels:
+    confidence: estimated
+    note: >
+      235/60 R17 as commonly fitted to the 4x4. Rolling diameter ~712mm.
+      Check the sidewall of yours — tyre size changes ride height, and ride
+      height is the input to every Z in this spec.
+    diameter: 712
+    width: 235
+    y_centre: 810
+    axle_x: [0, 3200]
+
+# ---------------------------------------------------------------------------
+# INTERIOR ENVELOPE
+# ---------------------------------------------------------------------------
+interior:
+  floor_top_z:
+    value: 535
+    confidence: estimated
+    note: >
+      Height of the finished floor surface (on top of the Tourer's carpet) above
+      ground. THE most important number to verify: it sets standing height, bed
+      height and loading effort. Measure ground to floor at the rear doors.
+
+  height_max:
+    value: 1330
+    confidence: estimated
+    note: >
+      Reference value. Bare panel van is 1391 to metal; the Tourer loses ~60mm to
+      headlining and floor covering. Validated against the sections below.
+
+  width_max:
+    value: 1685
+    confidence: published
+    note: >
+      Published max load-compartment width. Validated against the sections below —
+      the widest section point must reach half of this.
+
+  width_between_arches:
+    value: 1270
+    confidence: published
+    note: HARD CONSTRAINT below the wheel arch tops.
+
+  rear_inner_x:
+    value: 4157
+    confidence: derived
+    note: wheelbase 3200 + rear_overhang 1057 - rear_body_thickness 100
+  rear_body_thickness:
+    value: 100
+    confidence: estimated
+
+  # -------------------------------------------------------------------------
+  # CROSS-SECTIONS AT LONGITUDINAL STATIONS
+  # -------------------------------------------------------------------------
+  # The interior shell is LOFTED between these stations, so the body's
+  # longitudinal taper is real geometry, not an assumption. The rear of a Vito
+  # is measurably narrower than the middle — a unit that fits at the sliding
+  # door may foul the wall at the rear doors.
+  #
+  # Each station gives the HALF section (centreline outwards, mirrored about
+  # Y=0). Every station must have the SAME NUMBER OF POINTS, and index i means
+  # the same landmark at every station:
+  #
+  #   0 floor_centre   4 wall
+  #   1 floor_edge     5 shoulder
+  #   2 widest         6 roof_edge
+  #   3 waist          7 roof_centre
+  #
+  # TO CALIBRATE: at each station, measure the interior half-width at the four
+  # heights (750 / 1100 / 1450 / 1750 above ground), plus floor width and roof
+  # height. Six numbers per station. That single pass turns the whole shell from
+  # estimated into measured.
+  sections:
+    confidence: estimated
+    note: >
+      Only the 842 half-width at station B is anchored to published data
+      (width_max 1685 / 2). Everything else — the taper, the wall angle, the
+      roof crown — is estimated.
+    landmarks: [floor_centre, floor_edge, widest, waist, wall, shoulder, roof_edge, roof_centre]
+    stations:
+      - x: 1375           # behind row 1, at the B pillar
+        points:
+          - { y: 0,   z: 535 }
+          - { y: 820, z: 535 }
+          - { y: 840, z: 750 }
+          - { y: 833, z: 1100 }
+          - { y: 798, z: 1450 }
+          - { y: 728, z: 1750 }
+          - { y: 655, z: 1860 }
+          - { y: 0,   z: 1860 }
+
+      - x: 2100           # sliding door, widest part of the body
+        points:
+          - { y: 0,   z: 535 }
+          - { y: 825, z: 535 }
+          - { y: 842, z: 750 }
+          - { y: 835, z: 1100 }
+          - { y: 800, z: 1450 }
+          - { y: 730, z: 1750 }
+          - { y: 660, z: 1865 }
+          - { y: 0,   z: 1865 }
+
+      - x: 3200           # rear axle
+        points:
+          - { y: 0,   z: 535 }
+          - { y: 820, z: 535 }
+          - { y: 838, z: 750 }
+          - { y: 830, z: 1100 }
+          - { y: 795, z: 1450 }
+          - { y: 725, z: 1745 }
+          - { y: 655, z: 1855 }
+          - { y: 0,   z: 1855 }
+
+      - x: 3900           # approaching the rear doors, body starts pulling in
+        points:
+          - { y: 0,   z: 535 }
+          - { y: 795, z: 535 }
+          - { y: 812, z: 750 }
+          - { y: 805, z: 1100 }
+          - { y: 775, z: 1450 }
+          - { y: 710, z: 1735 }
+          - { y: 640, z: 1840 }
+          - { y: 0,   z: 1840 }
+
+      - x: 4157           # rear door aperture
+        points:
+          - { y: 0,   z: 535 }
+          - { y: 775, z: 535 }
+          - { y: 790, z: 750 }
+          - { y: 785, z: 1100 }
+          - { y: 760, z: 1440 }
+          - { y: 700, z: 1725 }
+          - { y: 630, z: 1830 }
+          - { y: 0,   z: 1830 }
+
+# ---------------------------------------------------------------------------
+# WHEEL ARCHES — the constraint that shapes every van build.
+# ---------------------------------------------------------------------------
+wheel_arches:
+  intrusion_per_side:
+    value: 207
+    confidence: derived
+    note: (width_max 1685 - width_between_arches 1270) / 2
+  centre_x:
+    value: 3200
+    confidence: derived
+    note: Centred on the rear axle.
+  height_above_floor:
+    value: 310
+    confidence: estimated
+    note: Apex height. Sets the minimum platform height to span the arches.
+  length:
+    value: 900
+    confidence: estimated
+    note: Total longitudinal extent, apex to floor on both sides.
+
+  # Side-view outline of the arch, HALF only, measured forward from the apex and
+  # mirrored about centre_x. This is what makes the arch a dome rather than a
+  # box: at 200mm above the floor the arch is already pulling in longitudinally,
+  # so a 250mm-tall unit clears far more floor than a box model suggests.
+  #
+  # dx = distance forward of centre_x. z = height above the floor surface.
+  outline_half:
+    confidence: estimated
+    note: >
+      Estimated dome shape. To calibrate: hold a straight edge vertically against
+      the arch at 100mm intervals from the apex and note where it meets the arch.
+    points:
+      - { dx: 0,   z: 310 }     # apex
+      - { dx: 100, z: 308 }
+      - { dx: 200, z: 298 }
+      - { dx: 290, z: 275 }
+      - { dx: 360, z: 235 }
+      - { dx: 410, z: 180 }
+      - { dx: 440, z: 105 }
+      - { dx: 450, z: 0 }       # meets the floor
+
+# ---------------------------------------------------------------------------
+# APERTURES
+# ---------------------------------------------------------------------------
+apertures:
+  rear_doors:
+    width:
+      value: 1300
+      confidence: published
+    height:
+      value: 1258
+      confidence: published
+    sill_z:
+      value: 535
+      confidence: estimated
+      note: Follows interior.floor_top_z.
+
+  sliding_door:
+    side: right
+    width:
+      value: 1030
+      confidence: published
+    height:
+      value: 1264
+      confidence: published
+    front_edge_x:
+      value: 1500
+      confidence: estimated
+      note: >
+        MUST NOT BE BLOCKED. Measure from the front-axle centreline to the front
+        edge of the opening.
+
+# ---------------------------------------------------------------------------
+# PILLARS — structural uprights that intrude past the trim line.
+# ---------------------------------------------------------------------------
+# These are where the wall is NOT flat. A cabinet back that assumes a flat wall
+# will rock on these. They are also the only sensible places to take an upper
+# load, so knowing exactly where they are matters twice over.
+pillars:
+  confidence: estimated
+  intrusion:
+    value: 55
+    confidence: estimated
+    note: How far each pillar stands proud of the surrounding trim.
+  top_above_floor:
+    value: 1215
+    confidence: estimated
+  items:
+    - { name: B, x: [1400, 1500], note: Front edge of the sliding door aperture. }
+    - { name: C, x: [2530, 2630], note: Behind the sliding door. }
+    - { name: D, x: [4057, 4157], note: Rear door frame. }
+
+# ---------------------------------------------------------------------------
+# WINDOWS — Tourer glazing.
+# ---------------------------------------------------------------------------
+# Two reasons these are in the model: you cannot mount anything to glass, and
+# blocking one costs you the light and the view you bought a Tourer for.
+windows:
+  confidence: estimated
+  note: >
+    Positions estimated from typical Tourer glazing. Check yours — glazing
+    varies by trim level, and some L2 Tourers have a second sliding door.
+  items:
+    - { name: sliding_door_glass, side: right, x: [1560, 2450], z_from_floor: [620, 1010] }
+    - { name: rear_quarter_right, side: right, x: [2750, 3800], z_from_floor: [620, 1010] }
+    - { name: side_glass_left_front, side: left, x: [1560, 2450], z_from_floor: [620, 1010] }
+    - { name: rear_quarter_left, side: left, x: [2750, 3800], z_from_floor: [620, 1010] }
+
+# ---------------------------------------------------------------------------
+# SEATING — row 1 and row 2 stay, row 3 is removed for the conversion.
+# ---------------------------------------------------------------------------
+# Seats are modelled as cushion + raked backrest rather than one block, because
+# the space UNDER a bench is real usable volume and the space in FRONT of a
+# raked backrest is not. A single box gets both wrong.
+# x_rear is the REARMOST point of the seat — the top back corner of the raked
+# backrest. The cushion/backrest junction is computed from the rake and the
+# backrest thickness, not stored, so the three can never contradict each other.
+seating:
+  row1:
+    keep: true
+    x_front:
+      value: 600
+      confidence: estimated
+    x_rear:
+      value: 1375
+      confidence: derived
+      note: >
+        rear_inner_x 4157 - published load length behind row 1 (2782). Suspect:
+        this leaves only ~360mm of knee room to row 2, which is tight even for a
+        3-row Tourer. The published load length is probably measured from the
+        seat base rather than the reclined backrest. Worth a tape measure.
+    cushion_top_above_floor:
+      value: 450
+      confidence: estimated
+    backrest_top_above_floor:
+      value: 1150
+      confidence: estimated
+      note: Includes the headrest.
+    backrest_thickness:
+      value: 110
+      confidence: estimated
+    backrest_rake_deg:
+      value: 15
+      confidence: estimated
+    seat_width:
+      value: 520
+      confidence: estimated
+    under_seat_clear_height:
+      value: 220
+      confidence: estimated
+    y_centres:
+      confidence: estimated
+      values: [-560, 560]     # driver (left, LHD), front passenger (right)
+
+  row2:
+    keep: true
+    removable: true
+    x_front:
+      value: 1738
+      confidence: derived
+      note: x_rear 2530 - 792mm bench footprint (480 cushion + 120 backrest + 192 rake lean).
+    x_rear:
+      value: 2530
+      confidence: measured
+      note: >
+        OWNER OBSERVATION: the row 2 seatback is level with the REAR EDGE of the
+        sliding door aperture. x_rear = sliding_door.front_edge_x 1500 +
+        sliding_door.width 1030 = 2530.
+        This is a RELATIONSHIP measured on the actual van, so it holds even
+        though the absolute position still inherits the uncertainty in
+        sliding_door.front_edge_x — fix that one number and this follows.
+        `vito check` warns if the two ever drift apart.
+        Correcting this moved row 2 forward 227mm from my original estimate and
+        gained 227mm of build length.
+    cushion_top_above_floor:
+      value: 420
+      confidence: estimated
+    backrest_top_above_floor:
+      value: 1010
+      confidence: estimated
+    backrest_thickness:
+      value: 120
+      confidence: estimated
+    backrest_rake_deg:
+      value: 18
+      confidence: estimated
+    width:
+      value: 1400
+      confidence: estimated
+    under_seat_clear_height:
+      value: 260
+      confidence: estimated
+      note: >
+        Clear height under the bench between its legs. A slide-out drawer here is
+        usually the cheapest volume in the whole van.
+    note: Bench is removable but modelled as present. Toggle it in the viewer.
+
+  row3:
+    keep: false
+    removable: true
+    x_front:
+      value: 2900
+      confidence: estimated
+    x_rear:
+      value: 3692
+      confidence: estimated
+      note: Same 792mm footprint as row 2.
+    cushion_top_above_floor:
+      value: 420
+      confidence: estimated
+    backrest_top_above_floor:
+      value: 1010
+      confidence: estimated
+    backrest_thickness:
+      value: 120
+      confidence: estimated
+    backrest_rake_deg:
+      value: 18
+      confidence: estimated
+    width:
+      value: 1400
+      confidence: estimated
+    under_seat_clear_height:
+      value: 260
+      confidence: estimated
+    note: >
+      REMOVED for this conversion. Modelled as a hidden ghost so you can check
+      what refitting it would cost — the "back to stock" test.
+
+# ---------------------------------------------------------------------------
+# SEAT MOUNTING RAILS — the reversibility anchor.
+# ---------------------------------------------------------------------------
+seat_rails:
+  present: true
+  confidence: estimated
+  note: >
+    Positions estimated. With the row 3 seats out, measure the real rail and
+    anchor positions and correct these. Everything you build should bolt to
+    these, not to new holes in the floor.
+  y_centres: [-500, 500]
+  x_start: 1900
+  x_end: 3700
+  width: 45
+  height: 20
+
+# ---------------------------------------------------------------------------
+# BUILD MODULES — your furniture. `vito check` validates every one of these
+# against the arches, pillars, apertures, seats and the interior shell.
+# ---------------------------------------------------------------------------
+#   - name: bed_platform
+#     type: box
+#     x: [2757, 4157]
+#     y: [-635, 635]
+#     z_from_floor: [0, 400]
+#     colour: "#c8a165"
+#     note: Sits on the arches, bolts to the row 3 rails.
+modules: []

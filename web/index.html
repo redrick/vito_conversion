@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vito W447 — conversion planner</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./vendor/three.module.js",
+      "three/addons/controls/OrbitControls.js": "./vendor/OrbitControls.js"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="app">
+    <aside id="sidebar">
+      <header>
+        <h1 id="veh-title">Vito</h1>
+        <p id="veh-sub" class="sub"></p>
+      </header>
+
+      <section>
+        <h2>Build envelope</h2>
+        <dl id="metrics"></dl>
+      </section>
+
+      <section id="findings-section" class="hidden">
+        <h2>Clearance <span id="findings-count" class="badge"></span></h2>
+        <ul id="findings-list"></ul>
+      </section>
+
+      <section>
+        <h2>Section</h2>
+        <div class="views" id="section-axis">
+          <button data-axis="off" class="active">Off</button>
+          <button data-axis="x">X</button>
+          <button data-axis="y">Y</button>
+          <button data-axis="z">Z</button>
+        </div>
+        <input type="range" id="section-pos" min="0" max="1000" value="500" disabled>
+        <label class="toggle"><input type="checkbox" id="section-flip"> Flip side</label>
+        <div id="section-readout" class="readout"></div>
+      </section>
+
+      <section>
+        <h2>Parts</h2>
+        <div id="layers"></div>
+      </section>
+
+      <section>
+        <h2>View</h2>
+        <div class="views">
+          <button data-view="iso">Iso</button>
+          <button data-view="side">Side</button>
+          <button data-view="top">Top</button>
+          <button data-view="rear">Rear</button>
+        </div>
+        <button id="btn-measure" class="wide">Measure between two points</button>
+        <label class="toggle"><input type="checkbox" id="opt-wire"> Wireframe</label>
+        <label class="toggle"><input type="checkbox" id="opt-grid" checked> Ground grid</label>
+        <label class="toggle"><input type="checkbox" id="opt-floorref" checked> Measure from floor</label>
+        <button id="btn-reload" class="wide">Reload spec</button>
+      </section>
+
+      <section id="calib-section">
+        <h2>Needs measuring <span id="calib-count" class="badge"></span></h2>
+        <p class="sub">Estimated dimensions. Verify before cutting.</p>
+        <ul id="calib-list"></ul>
+      </section>
+    </aside>
+
+    <main id="stage">
+      <div id="hud">
+        <span id="hud-pos">—</span>
+        <span id="hud-hint">drag orbit · scroll zoom · right-drag pan · click a part</span>
+      </div>
+      <div id="picked" class="hidden">
+        <strong id="picked-label"></strong>
+        <p id="picked-note"></p>
+        <p id="picked-dims" class="dims"></p>
+      </div>
+      <div id="measure-box" class="hidden">
+        <strong>Measure</strong>
+        <p id="measure-text">Click the first point.</p>
+      </div>
+      <div id="error" class="hidden"></div>
+    </main>
+  </div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
