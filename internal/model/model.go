@@ -45,12 +45,50 @@ type Part struct {
 	Mesh    geom.Mesh      `json:"-"`
 	Lines   [][2]geom.Vec3 `json:"-"`
 	Note    string         `json:"note,omitempty"`
+
+	// Pivot is the point a part turns or is positioned about. Present on
+	// anything that moves; the viewer re-anchors the geometry to it.
+	Pivot  *[3]float64  `json:"pivot,omitempty"`
+	Motion *spec.Motion `json:"motion,omitempty"`
+
+	// Shape and Axis say how to draw the part in something that is not a 3D
+	// scene — a cylinder is a circle in one projection and a rectangle in the
+	// other two, and a drawing that does not know which is a drawing of boxes.
+	Shape string `json:"shape,omitempty"`
+	Axis  string `json:"axis,omitempty"`
+
+	// Follows names a part whose movement this part inherits ON TOP of its own.
+	// A carcass panel follows its drawer; a drawer inside the slide-out kitchen
+	// follows the kitchen and still slides sideways itself.
+	Follows string `json:"follows,omitempty"`
+}
+
+// Route is one animated path for the route body, resolved to absolute
+// coordinates so the viewer never has to know where the floor is.
+type Route struct {
+	Name      string          `json:"name"`
+	Label     string          `json:"label"`
+	Part      string          `json:"part"`
+	Note      string          `json:"note,omitempty"`
+	Points    [][3]float64    `json:"points"`
+	Notes     []string        `json:"notes,omitempty"`
+	Requires  []spec.Requires `json:"requires,omitempty"`
+	Gates     []spec.Gate     `json:"gates,omitempty"`
+	LengthMM  float64         `json:"length_mm"`
+	Clearance float64         `json:"clearance"`
+
+	// TightestGate is the smallest margin between the body and any opening on
+	// the route, and the opening it happens at. Negative means it does not go
+	// through, however much headroom the path has.
+	TightestGate  float64 `json:"tightest_gate"`
+	TightestGateA string  `json:"tightest_gate_at,omitempty"`
 }
 
 // Model is the assembled van.
 type Model struct {
 	Spec    *spec.Spec `json:"spec"`
 	Parts   []Part     `json:"parts"`
+	Routes  []Route    `json:"routes,omitempty"`
 	Metrics Metrics    `json:"metrics"`
 }
 
@@ -90,6 +128,7 @@ const (
 	colGlass    = "#2f4a5c"
 	colPillar   = "#9a6b4f"
 	colUnder    = "#4f9c8a"
+	colRoute    = "#e0a458"
 )
 
 // Build assembles the full model from a validated spec.
@@ -111,6 +150,7 @@ func Build(s *spec.Spec) *Model {
 	m.addApertures(s, floorZ)
 	m.addBuildVolume(s, floorZ, rearX)
 	m.addModules(s, floorZ)
+	m.addRoutes(s, floorZ)
 	m.addExteriorEnvelope(s)
 
 	m.Metrics = computeMetrics(s, floorZ, rearX)
@@ -456,8 +496,63 @@ func seatMeshes(st spec.Seat, floorZ, yLo, yHi float64) (cushion, backrest geom.
 		{X: crx + t + lean, Z: zt},
 		{X: crx + lean, Z: zt},
 	}
+	// Folded: the SAME panel, rigidly rotated forward about its bottom-front
+	// edge onto the cushion. Rotating rather than substituting a box is what
+	// lets the viewer play the fold both ways and land exactly on the upright
+	// geometry — and it keeps the folded volume honest, which is the volume a
+	// bed platform has to clear.
+	if st.Folded {
+		loop = rotateXZ(loop, st.FoldHingeX(), zc, -st.FoldAngleDeg())
+	}
 	backrest = geom.SweepY(loop, yLo, yHi)
 	return
+}
+
+// rotateXZ turns a profile about a point in the XZ plane. Positive is the
+// direction the viewer's hinge motion uses, so the two cannot disagree.
+func rotateXZ(loop []geom.Vec3, px, pz, deg float64) []geom.Vec3 {
+	rad := deg * math.Pi / 180
+	c, s := math.Cos(rad), math.Sin(rad)
+	out := make([]geom.Vec3, len(loop))
+	for i, v := range loop {
+		dx, dz := v.X-px, v.Z-pz
+		out[i] = geom.Vec3{X: px + dx*c + dz*s, Y: v.Y, Z: pz - dx*s + dz*c}
+	}
+	return out
+}
+
+// foldMotion describes tipping a folded backrest back up. The modelled pose is
+// folded (t=0); t=1 stands it up again. The angle is 90° plus the rake, because
+// the panel starts lying along -X and has to end up leaning back by the rake —
+// derived, so it cannot drift out of step with the geometry.
+func foldMotion(st spec.Seat, floorZ float64) (*[3]float64, *spec.Motion) {
+	if !st.Folded {
+		return nil, nil
+	}
+	pivot := [3]float64{st.FoldHingeX(), 0, floorZ + st.CushionTopAboveFloor.Value}
+	up := 1.0
+	return &pivot, &spec.Motion{
+		Kind:   "hinge",
+		Axis:   "y",
+		Amount: st.FoldAngleDeg(),
+		Travel: &up,
+		Label:  "Row 2 backrest",
+		Note: fmt.Sprintf("Hinges about X=%.0f at %.0fmm above the floor. Flat at 0° — the modelled "+
+			"pose — and upright at %.0f°, which is 90 plus the %.0f° rake.",
+			pivot[0], st.CushionTopAboveFloor.Value, st.FoldAngleDeg(), st.BackrestRakeDeg.Value),
+	}
+}
+
+func backrestNote(st spec.Seat) string {
+	if st.Folded {
+		return fmt.Sprintf("FOLDED FLAT — %.0fmm thick, lying on the cushion, top %.0fmm above the floor. "+
+			"Rearmost point X=%.0f, %.0fmm forward of where it sits upright.",
+			st.BackrestThickness.Value, st.FoldedTopAboveFloor(),
+			st.FoldedRearX(), st.XRear.Value-st.FoldedRearX())
+	}
+	return fmt.Sprintf("%.0fmm thick, raked %.0f°, so the top sits %.0fmm behind the foot. "+
+		"Rearmost point X=%.0f.",
+		st.BackrestThickness.Value, st.BackrestRakeDeg.Value, st.BackrestLean(), st.XRear.Value)
 }
 
 func (m *Model) addSeating(s *spec.Spec, floorZ float64) {
@@ -505,6 +600,7 @@ func (m *Model) addSeating(s *spec.Spec, floorZ float64) {
 				Note: fmt.Sprintf("Cushion top %.0fmm above the floor, %.0fmm deep.",
 					st.CushionTopAboveFloor.Value, st.CushionDepth()),
 			})
+			pivot, motion := foldMotion(*st, floorZ)
 			m.add(Part{
 				Name:    "seat_" + r.Key + sl.suffix + "_backrest",
 				Label:   rowLabel + sl.label + " — backrest",
@@ -513,9 +609,9 @@ func (m *Model) addSeating(s *spec.Spec, floorZ float64) {
 				Opacity: opacity,
 				Visible: st.Keep,
 				Mesh:    backrest,
-				Note: fmt.Sprintf("%.0fmm thick, raked %.0f°, so the top sits %.0fmm behind the foot. "+
-					"Rearmost point X=%.0f.",
-					st.BackrestThickness.Value, st.BackrestRakeDeg.Value, st.BackrestLean(), st.XRear.Value),
+				Note:    backrestNote(*st),
+				Pivot:   pivot,
+				Motion:  motion,
 			})
 		}
 
@@ -613,25 +709,280 @@ func (m *Model) addBuildVolume(s *spec.Spec, floorZ, rearX float64) {
 }
 
 func (m *Model) addModules(s *spec.Spec, floorZ float64) {
+	byName := map[string]spec.Module{}
+	for _, mod := range s.Modules {
+		byName[mod.Name] = mod
+	}
 	for _, mod := range s.Modules {
 		colour := mod.Colour
 		if colour == "" {
 			colour = colModule
 		}
-		m.add(Part{
+		// Whatever carries it, it travels with it AND keeps any motion of its own.
+		follows := ""
+		if host := mod.Parent + mod.MovesWith; host != "" {
+			follows = "module_" + host
+		}
+		var pivot *[3]float64
+		if mod.Motion != nil && mod.Motion.Kind == "hinge" {
+			p := mod.Motion.PivotOf(mod, floorZ)
+			pivot = &p
+		}
+		base := Part{
 			Name:    "module_" + mod.Name,
 			Label:   mod.Name,
 			Group:   GroupBuild,
 			Colour:  colour,
 			Opacity: 1,
 			Visible: true,
-			Mesh: geom.Box(
+			Note:    mod.Note,
+			Motion:  mod.Motion,
+			Pivot:   pivot,
+			Follows: follows,
+			Shape:   mod.Type,
+			Axis:    mod.Axis,
+		}
+		switch mod.Type {
+		case "cylinder":
+			axis := map[string]geom.Axis{"x": geom.AxisX, "y": geom.AxisY, "z": geom.AxisZ}[mod.Axis]
+			span := map[string]spec.Range{"x": mod.X, "y": mod.Y, "z": mod.ZFromFloor}[mod.Axis]
+			a, b := mod.CrossSpans()
+			base.Mesh = geom.Cylinder(
+				geom.Vec3{X: mod.X.Mid(), Y: mod.Y.Mid(), Z: floorZ + mod.ZFromFloor.Mid()},
+				math.Min(a, b)/2, span.Len(), axis, 32)
+			m.add(base)
+			continue
+		case "carcass":
+		default:
+			base.Mesh = geom.Box(
 				geom.Vec3{X: mod.X[0], Y: mod.Y[0], Z: floorZ + mod.ZFromFloor[0]},
 				geom.Vec3{X: mod.X[1], Y: mod.Y[1], Z: floorZ + mod.ZFromFloor[1]},
-			),
-			Note: mod.Note,
-		})
+			)
+			m.add(base)
+			continue
+		}
+		// Drawn as the panels you would cut. The first panel keeps the module's
+		// own name so anything referring to the module still finds it, and owns
+		// the motion; the rest follow it.
+		for i, pl := range carcassPanels(mod, floorZ) {
+			part := base
+			part.Mesh = geom.Box(pl.min, pl.max)
+			part.Note = pl.note
+			if i > 0 {
+				part.Name = "module_" + mod.Name + "_" + pl.suffix
+				part.Label = mod.Name + " — " + pl.label
+				part.Motion, part.Pivot = nil, nil
+				part.Follows = "module_" + mod.Name
+			} else {
+				part.Label = mod.Name + " — " + pl.label
+				part.Note = mod.Note + "\n\n" + pl.note
+			}
+			m.add(part)
+		}
 	}
+}
+
+type carcassPanel struct {
+	suffix, label, note string
+	min, max            geom.Vec3
+}
+
+// carcassPanels turns a box into the panels you would actually cut. The point
+// is not prettiness: a solid block hides whether anything fits inside it, and
+// "where do the clothes go" is a question a block cannot answer.
+func carcassPanels(mod spec.Module, floorZ float64) []carcassPanel {
+	t := mod.Thickness
+	x0, x1 := mod.X[0], mod.X[1]
+	y0, y1 := mod.Y[0], mod.Y[1]
+	z0, z1 := floorZ+mod.ZFromFloor[0], floorZ+mod.ZFromFloor[1]
+	// Bottom and top run the full plan; sides sit between them; ends sit
+	// between the sides. Nothing overlaps, so the panel count is the cut list.
+	//
+	// An OPEN face leaves no panel, so its neighbours run out to the full
+	// extent instead of stopping short of a lid that was never there. Without
+	// this an open-topped drawer measures one panel thickness shallower than it
+	// is, which is exactly the sort of quiet error a drawing inherits.
+	off := func(open bool) float64 {
+		if open {
+			return 0
+		}
+		return t
+	}
+	iz0, iz1 := z0+off(mod.FaceOpen("bottom")), z1-off(mod.FaceOpen("top"))
+	iy0, iy1 := y0+off(mod.FaceOpen("left")), y1-off(mod.FaceOpen("right"))
+
+	v := func(x, y, z float64) geom.Vec3 { return geom.Vec3{X: x, Y: y, Z: z} }
+	var out []carcassPanel
+	add := func(open bool, suffix, label, note string, a, b geom.Vec3) {
+		if open {
+			return
+		}
+		out = append(out, carcassPanel{suffix, label, note, a, b})
+	}
+
+	inner := fmt.Sprintf("%.0f x %.0f x %.0f internal", x1-x0-2*t, y1-y0-2*t, z1-z0-2*t)
+	add(mod.FaceOpen("bottom"), "base", "base", t2(t)+", "+inner, v(x0, y0, z0), v(x1, y1, z0+t))
+	add(mod.FaceOpen("top"), "lid", "lid", t2(t), v(x0, y0, z1-t), v(x1, y1, z1))
+	add(mod.FaceOpen("left"), "side_left", "left side", t2(t), v(x0, y0, iz0), v(x1, iy0, iz1))
+	add(mod.FaceOpen("right"), "side_right", "right side", t2(t), v(x0, iy1, iz0), v(x1, y1, iz1))
+	add(mod.FaceOpen("front"), "end_front", "front end", t2(t), v(x0, iy0, iz0), v(x0+t, iy1, iz1))
+	add(mod.FaceOpen("rear"), "end_rear", "rear end", t2(t), v(x1-t, iy0, iz0), v(x1, iy1, iz1))
+
+	if mod.Divisions > 1 {
+		span := map[string]spec.Range{"x": mod.X, "y": mod.Y,
+			"z": {floorZ + mod.ZFromFloor[0], floorZ + mod.ZFromFloor[1]}}[mod.DivideAxis]
+		lo, hi := span[0]+t, span[1]-t
+		bay := (hi - lo - float64(mod.Divisions-1)*t) / float64(mod.Divisions)
+		note := fmt.Sprintf("%d compartments of %.0fmm along %s.", mod.Divisions, bay, mod.DivideAxis)
+		for i := 1; i < mod.Divisions; i++ {
+			at := lo + float64(i)*bay + float64(i-1)*t
+			a, b := v(x0+off(mod.FaceOpen("front")), iy0, iz0),
+				v(x1-off(mod.FaceOpen("rear")), iy1, iz1)
+			switch mod.DivideAxis {
+			case "x":
+				a.X, b.X = at, at+t
+			case "y":
+				a.Y, b.Y = at, at+t
+			case "z":
+				a.Z, b.Z = at, at+t
+			}
+			out = append(out, carcassPanel{
+				fmt.Sprintf("divider_%d", i), fmt.Sprintf("divider %d", i), note, a, b,
+			})
+		}
+	}
+	return out
+}
+
+func t2(t float64) string { return fmt.Sprintf("%.0fmm panel", t) }
+
+// addRoutes places the route body at the start of the first route and resolves
+// every waypoint to absolute coordinates. The body carries a pivot so the
+// viewer can turn it to face the way it is going.
+func (m *Model) addRoutes(s *spec.Spec, floorZ float64) {
+	r := s.Routes
+	if len(r.Items) == 0 {
+		return
+	}
+	start := r.Items[0].Waypoints[0]
+	origin := [3]float64{start.X, start.Y, floorZ + start.ZFromFloor}
+
+	b := r.Body
+	colour := b.Colour
+	if colour == "" {
+		colour = colRoute
+	}
+	m.add(Part{
+		Name:    "route_" + b.Name,
+		Label:   b.Label,
+		Group:   GroupBuild,
+		Colour:  colour,
+		Opacity: 0.95,
+		Visible: false,
+		Pivot:   &origin,
+		Mesh: geom.Box(
+			geom.Vec3{X: origin[0] - b.Length/2, Y: origin[1] - b.Width/2, Z: origin[2]},
+			geom.Vec3{X: origin[0] + b.Length/2, Y: origin[1] + b.Width/2, Z: origin[2] + b.Height},
+		),
+		Note: fmt.Sprintf("%.0f x %.0f x %.0fmm. %s", b.Length, b.Width, b.Height, b.Note),
+	})
+
+	for _, it := range r.Items {
+		route := Route{
+			Name:  it.Name,
+			Label: it.Label,
+			Part:  "route_" + b.Name,
+			Note:  it.Note,
+		}
+		for _, req := range it.Requires {
+			route.Requires = append(route.Requires,
+				spec.Requires{Part: "module_" + req.Part, At: req.At})
+		}
+		prev := geom.Vec3{}
+		for i, w := range it.Waypoints {
+			p := geom.Vec3{X: w.X, Y: w.Y, Z: floorZ + w.ZFromFloor}
+			route.Points = append(route.Points, [3]float64{p.X, p.Y, p.Z})
+			route.Notes = append(route.Notes, w.Note)
+			if i > 0 {
+				route.LengthMM += math.Sqrt((p.X-prev.X)*(p.X-prev.X) +
+					(p.Y-prev.Y)*(p.Y-prev.Y) + (p.Z-prev.Z)*(p.Z-prev.Z))
+			}
+			prev = p
+		}
+		route.Clearance = routeHeadroom(s, it, floorZ, b.Height)
+		route.Gates = it.Gates
+		route.TightestGate, route.TightestGateA = tightestGate(it, b)
+		m.Routes = append(m.Routes, route)
+	}
+}
+
+// tightestGate is the smallest margin between the body and any opening the
+// route passes through. Headroom along a path says nothing about the hole at
+// the end of it.
+func tightestGate(it spec.RouteItem, b spec.RouteBody) (float64, string) {
+	worst, at := math.Inf(1), ""
+	for _, g := range it.Gates {
+		m := math.Min(g.Width-b.Width, g.Height-b.Height)
+		if m < worst {
+			worst, at = m, g.Name
+		}
+	}
+	if math.IsInf(worst, 1) {
+		return 0, ""
+	}
+	return worst, at
+}
+
+// routeHeadroom is the tightest gap between the top of the body and whatever is
+// directly above it along the route. It is the number that decides whether an
+// animal can actually walk the path or only a box can.
+func routeHeadroom(s *spec.Spec, it spec.RouteItem, floorZ, bodyHeight float64) float64 {
+	// Anything the route already declares it has to move is not an obstacle —
+	// that is what declaring it was for.
+	moved := map[string]bool{}
+	for _, req := range it.Requires {
+		moved[req.Part] = true
+	}
+	worst := math.Inf(1)
+	for i := 0; i+1 < len(it.Waypoints); i++ {
+		a, b := it.Waypoints[i], it.Waypoints[i+1]
+		const steps = 12
+		for k := 0; k <= steps; k++ {
+			f := float64(k) / steps
+			x := a.X + (b.X-a.X)*f
+			y := a.Y + (b.Y-a.Y)*f
+			z := a.ZFromFloor + (b.ZFromFloor-a.ZFromFloor)*f
+			if z < 0 {
+				continue // outside the van, nothing overhead
+			}
+			ceiling := math.Inf(1)
+			for _, mod := range s.Modules {
+				if moved[mod.Name] {
+					continue
+				}
+				if x < mod.X[0] || x > mod.X[1] || y < mod.Y[0] || y > mod.Y[1] {
+					continue
+				}
+				if mod.ZFromFloor[0] < z+1 {
+					continue // not above us
+				}
+				ceiling = math.Min(ceiling, mod.ZFromFloor[0])
+			}
+			if math.IsInf(ceiling, 1) {
+				sec := s.SectionAt(x)
+				roofZ := 0.0
+				for _, p := range sec {
+					roofZ = math.Max(roofZ, p.Z)
+				}
+				ceiling = roofZ - floorZ
+			}
+			worst = math.Min(worst, ceiling-z-bodyHeight)
+		}
+	}
+	if math.IsInf(worst, 1) {
+		return 0
+	}
+	return worst
 }
 
 // -----------------------------------------------------------------------------

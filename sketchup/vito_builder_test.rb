@@ -155,6 +155,41 @@ class VitoBuilderTest < Minitest::Test
     end
   end
 
+  # Mirrors TestFoldIsARigidRotation in internal/spec. Every folded number is
+  # derived from the upright panel, so the two builders cannot drift apart.
+  def test_fold_is_a_rigid_rotation
+    seat = @spec.dig('seating', 'row2')
+    skip 'shipped spec no longer folds row 2' unless seat['folded']
+
+    thick = seat.dig('backrest_thickness', 'value').to_f
+    x_rear = seat.dig('x_rear', 'value').to_f
+    reclaimed = x_rear - Vito.folded_rear_x(seat)
+    assert_in_delta Vito.backrest_lean(seat) + thick, reclaimed, 1e-6,
+                    'folding reclaims the lean plus the backrest thickness'
+
+    folded_top = Vito.folded_top_above_floor(seat)
+    cushion_top = seat.dig('cushion_top_above_floor', 'value').to_f
+    assert_operator folded_top, :>, cushion_top
+    assert_operator folded_top, :<, cushion_top + thick,
+                    'a panel lying flat is thinner than its thickness by cos(rake)'
+    assert_operator folded_top, :<, seat.dig('backrest_top_above_floor', 'value').to_f
+
+    # Rotating the folded panel back up must land on the upright panel exactly.
+    zc = seat.dig('cushion_top_above_floor', 'value').to_f
+    zt = seat.dig('backrest_top_above_floor', 'value').to_f
+    crx = Vito.cushion_rear_x(seat)
+    lean = Vito.backrest_lean(seat)
+    upright = [[crx, zc], [crx + thick, zc], [crx + thick + lean, zt], [crx + lean, zt]]
+    folded = Vito.rotate_xz(upright, Vito.fold_hinge_x(seat), zc, -Vito.fold_angle_deg(seat))
+    back = Vito.rotate_xz(folded, Vito.fold_hinge_x(seat), zc, Vito.fold_angle_deg(seat))
+    upright.zip(back).each do |(ax, az), (bx, bz)|
+      assert_in_delta ax, bx, 1e-6
+      assert_in_delta az, bz, 1e-6
+    end
+    assert_in_delta Vito.folded_rear_x(seat), folded.map(&:first).max, 1e-6
+    assert_in_delta folded_top, folded.map(&:last).max, 1e-6
+  end
+
   # ---------------------------------------------------------- build volume --
 
   def test_build_volume_profile_respects_the_arch_dome
@@ -191,6 +226,64 @@ class VitoBuilderTest < Minitest::Test
       Vito.build_profile_at(@spec, x0 + (x1 - x0) * i / 12.0, floor_z).length
     end.uniq
     assert_equal 1, counts.length, 'a varying point count would break the loft'
+  end
+
+  # ------------------------------------------------------------- carcasses --
+
+  # Mirrors TestCarcassPanelsStayInsideTheirBoxAndLeaveAVoid and
+  # TestOpenFacesLetTheirNeighboursRunFull in internal/model. If the two panel
+  # generators drift, the SketchUp build stops being the same build.
+  def test_carcass_panels_match_the_go_rules
+    carcasses = (@spec['modules'] || []).select { |m| m['type'] == 'carcass' }
+    skip 'no carcasses in the shipped spec' if carcasses.empty?
+
+    carcasses.each do |m|
+      x0, x1 = m['x'].map(&:to_f)
+      y0, y1 = m['y'].map(&:to_f)
+      z0, z1 = m['z_from_floor'].map(&:to_f)
+      panels = Vito.carcass_panels(m, x0, x1, y0, y1, z0, z1)
+      refute_empty panels, "#{m['name']}: no panels"
+
+      vol = 0.0
+      panels.each do |pl|
+        assert_operator pl[:x0], :>=, x0 - 1e-6, "#{m['name']}: panel escapes on X"
+        assert_operator pl[:x1], :<=, x1 + 1e-6, "#{m['name']}: panel escapes on X"
+        assert_operator pl[:y0], :>=, y0 - 1e-6, "#{m['name']}: panel escapes on Y"
+        assert_operator pl[:y1], :<=, y1 + 1e-6, "#{m['name']}: panel escapes on Y"
+        assert_operator pl[:z0], :>=, z0 - 1e-6, "#{m['name']}: panel escapes on Z"
+        assert_operator pl[:z1], :<=, z1 + 1e-6, "#{m['name']}: panel escapes on Z"
+        vol += (pl[:x1] - pl[:x0]) * (pl[:y1] - pl[:y0]) * (pl[:z1] - pl[:z0])
+      end
+      box = (x1 - x0) * (y1 - y0) * (z1 - z0)
+      assert_operator vol, :<, box * 0.9, "#{m['name']}: panels fill the box, so it is a block"
+
+      divisions = (m['divisions'] || 1).to_i
+      dividers = panels.count { |pl| pl[:label].start_with?('divider') }
+      assert_equal [divisions - 1, 0].max, dividers, "#{m['name']}: wrong divider count"
+
+      next unless (m['open'] || []).include?('top')
+
+      assert_equal 0, panels.count { |pl| pl[:label] == 'lid' }, "#{m['name']}: open top has a lid"
+      assert_in_delta z1, panels.map { |pl| pl[:z1] }.max, 1e-6,
+                      "#{m['name']}: panels stop short of an open top"
+    end
+  end
+
+  def test_cylinders_have_a_square_cross_section
+    cyls = (@spec['modules'] || []).select { |m| m['type'] == 'cylinder' }
+    skip 'no cylinders in the shipped spec' if cyls.empty?
+
+    cyls.each do |m|
+      x = m['x'][1].to_f - m['x'][0].to_f
+      y = m['y'][1].to_f - m['y'][0].to_f
+      z = m['z_from_floor'][1].to_f - m['z_from_floor'][0].to_f
+      a, b = case m['axis']
+             when 'x' then [y, z]
+             when 'y' then [x, z]
+             else [x, y]
+             end
+      assert_in_delta a, b, 1.0, "#{m['name']}: cylinder cross section is #{a} by #{b}"
+    end
   end
 
   # ------------------------------------------------------------ provenance --

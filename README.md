@@ -148,6 +148,8 @@ Blockers exit non-zero, so this drops straight into a pre-commit hook or CI.
 - Toggle any part. The removed row 3 bench is a ghost — switch it on for the
   "back to stock" test.
 - Iso / Side / Top / Rear presets.
+- **Animate** — Travel ⇄ Sleep, every drawer in and out, and the dog walking
+  either of its two routes out of the van. See below.
 - Every estimated dimension is listed, so the uncertainty stays visible while you plan.
 
 The spec is re-read on every request. Edit the YAML, hit **Reload spec**, see the
@@ -168,6 +170,162 @@ modules:
 
 They appear in the viewer, the exports and the SketchUp build, and `make check`
 validates them.
+
+### Carcasses
+
+`type: carcass` draws a module as the panels you would actually cut — base,
+sides, ends and dividers — instead of a solid block, so the compartments are
+visible holes you could put something in:
+
+```yaml
+type: carcass
+thickness: 12
+open: [top]        # faces to leave off
+divisions: 4
+divide_axis: x
+```
+
+An **open face leaves no panel, and its neighbours run out to the full extent**
+rather than stopping short of a lid that was never there — otherwise an
+open-topped drawer measures one panel thickness shallower than it is, and every
+drawing downstream inherits the error.
+
+Clearance checking still uses the outer box, so nothing gets noisier. The first
+panel keeps the module's name and owns its motion; the rest follow it.
+
+`type: cylinder` with an `axis` draws a cylinder inscribed in the module's box,
+so the box stays the honest envelope and the checker needs to know nothing about
+round things. Burners and knobs are cylinders; everything else is plywood.
+
+### Fittings
+
+A divider or a shelf gets `parent: <module>`. It then has to stay inside its
+parent — that is the only thing checked, because the parent has already been
+checked against the van and re-checking every compartment would bury the real
+findings — and it **moves with its parent**, so pulling a drawer out brings its
+compartments with it instead of leaving them hanging in mid-air. A fitting
+**may** carry a motion of its own, which composes with its parent's — that is
+how a drawer inside a slide-out kitchen ends up in the right place. Translations
+add and a hinge is carried along with its own pivot, so a door inside a sliding
+unit works; what does not compose is a rotation inside a rotation.
+
+`moves_with:` is the weaker relationship: it travels with the named module but
+makes no claim to be inside it. A tap standing *on* the worktop moves with the
+galley; checking containment would be wrong, so it gets the full check against
+the van instead.
+
+### Folding a seat row
+
+A fold-flat bench is not a smaller upright bench — it is a different solid, and
+it is the one a bed platform has to clear. One flag does it:
+
+```yaml
+row2:
+  keep: true
+  folded: true
+```
+
+The fold is a **rigid rotation** of the upright backrest about the bottom-front
+edge of the panel — the only hinge a forward fold can have, since hinging at the
+rear edge would drive the panel through its own cushion. Everything else falls
+out of that: the folded height is thickness × cos(rake) above the cushion (534,
+not 540), and the rearmost point moves forward by the lean **plus** the
+thickness — 312 mm of build length the upright `x_rear` was hiding. Nothing is
+stored twice, so the folded pose and the upright pose cannot contradict each
+other, and the viewer's Travel/Sleep animation lands exactly on the upright
+geometry rather than approximately on it.
+
+`make check` stops calling a bed platform a blocker and starts telling you which
+modules only fit with that row down. Set `folded: false` to plan the same van in
+travel mode — that is the reversibility test, and it is worth running:
+
+```
+sed 's/folded: true/folded: false/' spec/*.yaml > /tmp/travel.yaml
+go run ./cmd/vito check -spec /tmp/travel.yaml
+```
+
+The build envelope printed by `make info` stays anchored on the **upright**
+`x_rear`. That is deliberate: it is the conservative number, the space you can
+build into without depending on the seat being folded.
+
+The checker uses the backrest's **real rear face at each height**, not its
+bounding box. A raked backrest leans away from the load area as it rises — row 2
+is 138 mm forward of its own `x_rear` at 585 above the floor — and a build that
+starts behind that face is clear even though the boxes overlap.
+
+## Animation
+
+Static geometry cannot tell you whether a drawer clears the door, or whether the
+dog can get out. The viewer's **Animate** panel moves the real parts.
+
+Give a module a `motion` and it gets a button:
+
+```yaml
+motion:
+  kind: slide       # slide | hinge
+  axis: x           # x | y | z
+  amount: 1300      # mm for a slide, degrees for a hinge
+  travel: 1         # optional: where this has to be to drive with the seats up
+  label: Kitchen drawer
+```
+
+A hinge also needs `pivot_edge`, resolved against the module's own box rather
+than given as a point, so it cannot drift when the box moves. Which pair of
+words is legal depends on the axis, because the edge has to run along it:
+
+| Axis | Edge | What it is |
+|---|---|---|
+| `y` | `<front\|rear>-<bottom\|top>` | a lid or a flap |
+| `x` | `<left\|right>-<bottom\|top>` | a lid hinged the other way |
+| `z` | `<front\|rear>-<left\|right>` | a door, on a vertical corner |
+
+The bed infill panel is `rear-top` + 180°, which flips it face-down onto the
+deck. The water cupboard door is `front-right` + 100°. A test swings every
+vertical hinge and fails if it ends up back inside the thing it closes.
+
+The modelled pose is always the rest state, so *Reset* is unambiguous and what
+you measure is what `make check` checked. Any part with a `travel` value joins
+the **Travel ⇄ Sleep** animation, which plays in the physical order: loose panels
+out before the seat comes up, back in after it goes down.
+
+## Routes
+
+A layout drawing cannot answer "can the dog actually get out of there". A
+dog-sized solid walking the route can:
+
+```yaml
+routes:
+  confidence: estimated
+  body: { name: dog, label: Dog, length: 700, width: 300, height: 500 }
+  items:
+    - name: dog_side
+      label: Dog out of the sliding door
+      requires:
+        - { part: bed_infill_row2, at: 1 }   # played first — the dependency
+      waypoints:
+        - { x: 3702, y: 315, z_from_floor: 0, note: In the crate. }
+        - { x: 1950, y: 1900, z_from_floor: -535, note: Clear of the van. }
+```
+
+`z_from_floor` may be negative: the ground is 535 below the floor, and getting
+down there is most of the question. Each route reports its length and its
+**tightest headroom** — the smallest gap over the body anywhere along the path,
+measured against the modules it passes under, ignoring the ones it declares it
+has to move. Delete a `requires` and the headroom goes negative, which is how
+you can tell the dependency is real rather than decorative.
+
+Headroom along a path says nothing about the hole at the end of it, so a route
+also lists its `gates`:
+
+```yaml
+gates:
+  - { name: crate front entrance, width: 465, height: 430 }
+  - { name: rear door aperture, width: 1300, height: 1258 }
+```
+
+That is the number that mattered here: the dog crate is 580 tall but its front
+door is only **430**, so the crate's own opening — not the box, and not the
+585 mm under the deck — is what limits the dog.
 
 ## Exports
 

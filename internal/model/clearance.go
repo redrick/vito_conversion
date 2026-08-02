@@ -39,6 +39,13 @@ func Check(s *spec.Spec) []Finding {
 	var out []Finding
 	out = append(out, checkSpecConsistency(s)...)
 	for _, m := range s.Modules {
+		// A fitting claims to be inside its parent, so that is all it is checked
+		// for. Something that only MOVES WITH a module makes no such claim, and
+		// gets the full check against the van like anything else.
+		if m.Parent != "" {
+			out = append(out, checkFitting(s, m)...)
+			continue
+		}
 		out = append(out, checkModule(s, m)...)
 	}
 	rank := map[Severity]int{Blocker: 0, Warning: 1, Note: 2}
@@ -87,6 +94,34 @@ func checkSpecConsistency(s *spec.Spec) []Finding {
 			Overlap:  d,
 			Message:  fmt.Sprintf("arch centre is %.0fmm from the rear axle; expected them to coincide.", d),
 		})
+	}
+	return out
+}
+
+// checkFitting checks a divider or shelf against the box it lives in and
+// nothing else. Its parent has already been checked against the van, so
+// re-checking every compartment would bury the real findings in noise — but a
+// fitting that escapes its parent is a genuine error, and only this can catch it.
+func checkFitting(s *spec.Spec, m spec.Module) []Finding {
+	var parent spec.Module
+	for _, p := range s.Modules {
+		if p.Name == m.Parent {
+			parent = p
+		}
+	}
+	escape := func(a, b spec.Range) float64 { return math.Max(b[0]-a[0], a[1]-b[1]) }
+	var out []Finding
+	for _, d := range []struct {
+		axis string
+		a, b spec.Range
+	}{{"X", m.X, parent.X}, {"Y", m.Y, parent.Y}, {"Z", m.ZFromFloor, parent.ZFromFloor}} {
+		if over := escape(d.a, d.b); over > 1 {
+			out = append(out, Finding{
+				Severity: Blocker, Module: m.Name, Against: m.Parent, Overlap: over,
+				Message: fmt.Sprintf("sticks %.0fmm outside %s on %s. A fitting has to fit "+
+					"inside the thing it is fitted to.", over, m.Parent, d.axis),
+			})
+		}
 	}
 	return out
 }
@@ -222,7 +257,7 @@ func checkModule(s *spec.Spec, m spec.Module) []Finding {
 		if !st.Keep {
 			continue
 		}
-		if !m.X.Overlaps(spec.Range{st.XFront.Value, st.XRear.Value}, 1) {
+		if !m.X.Overlaps(spec.Range{st.OccupiedFrontX(), st.OccupiedRearX()}, 1) {
 			continue
 		}
 		hw := st.HalfWidth()
@@ -233,15 +268,62 @@ func checkModule(s *spec.Spec, m spec.Module) []Finding {
 		if !m.Y.Overlaps(yr, 1) {
 			continue
 		}
+		top := st.OccupiedTopAboveFloor()
+		// Clear over the top. For a folded row that is the whole point of
+		// folding it, and it is a dependency worth seeing stated.
+		if m.ZFromFloor[0] >= top-1 {
+			if st.Folded {
+				add(Note, r.Key,
+					fmt.Sprintf("rests on %s folded flat (top %.0fmm from the floor). Only fits with that "+
+						"row down — check what it costs you in travel mode.", r.Key, top), 0)
+			} else {
+				add(Note, r.Key,
+					fmt.Sprintf("passes over %s, which tops out at %.0fmm from the floor.", r.Key, top), 0)
+			}
+			continue
+		}
+		// A folded panel CANTILEVERS forward over the footwell: at row 2 it
+		// reaches 177mm past the cushion front, but only as a 114mm-thick band
+		// at panel height. Below it there is nothing but air, and that air is
+		// the best-shaped hole left in this van. Treating the whole column as
+		// solid would throw it away.
+		if st.Folded && m.X[1] <= st.XFront.Value+1 {
+			lo, hi := st.CushionTopAboveFloor.Value, st.FoldedTopAboveFloor()
+			if m.ZFromFloor[1] <= lo+1 || m.ZFromFloor[0] >= hi-1 {
+				add(Note, r.Key,
+					fmt.Sprintf("passes the folded %s where it cantilevers over the footwell. "+
+						"The panel is only there between %.0f and %.0fmm from the floor; "+
+						"everything else in that column is air.", r.Key, lo, hi), 0)
+				continue
+			}
+			add(Blocker, r.Key,
+				fmt.Sprintf("hits the folded %s where it overhangs the footwell, between %.0f and "+
+					"%.0fmm from the floor.", r.Key, lo, hi), 0)
+			continue
+		}
 		// Below the under-seat clear height it is legitimate to be there.
 		if m.ZFromFloor[1] <= st.UnderSeatClearHeight.Value+1 {
 			add(Note, r.Key,
 				fmt.Sprintf("sits in the clear space under %s — that is the good kind of overlap.", r.Key), 0)
 			continue
 		}
+		// Behind the seat's real rear face at every height it occupies. A raked
+		// backrest leans away from the load area as it rises, so the bounding
+		// box lies here by up to a full backrest lean.
+		if rear := st.RearFaceAt(math.Min(m.ZFromFloor[1], top)); m.X[0] >= rear-1 {
+			add(Note, r.Key,
+				fmt.Sprintf("clears %s: its rear face is at X=%.0f at %.0fmm from the floor, %.0fmm "+
+					"in front of this. The rake is doing the work — do not lose it.",
+					r.Key, rear, math.Min(m.ZFromFloor[1], top), m.X[0]-rear), 0)
+			continue
+		}
+		state, clear := "which is staying in the van", st.UnderSeatClearHeight.Value
+		if st.Folded {
+			state, clear = "even folded flat", st.FoldedTopAboveFloor()
+		}
 		add(Blocker, r.Key,
-			fmt.Sprintf("collides with %s, which is staying in the van. Clear space under that seat "+
-				"only goes up to %.0fmm from the floor.", r.Key, st.UnderSeatClearHeight.Value), 0)
+			fmt.Sprintf("collides with %s, %s. Clear space there only goes up to %.0fmm from the floor.",
+				r.Key, state, clear), 0)
 	}
 
 	// --- rails ---------------------------------------------------------------

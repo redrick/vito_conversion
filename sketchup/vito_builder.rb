@@ -182,6 +182,15 @@ module Vito
       finish(g, name, group, colour, alpha, note)
     end
 
+    # Sweeps a closed XY profile along Z. profile is [[x, y], ...].
+    def sweep_z(parent, name, group, profile, z0, z1, colour: nil, alpha: nil, note: nil)
+      g = parent.entities.add_group
+      face = g.entities.add_face(profile.map { |x, y| pt(x, y, z0) })
+      face.reverse! if face.normal.z < 0
+      face.pushpull((z1 - z0).mm)
+      finish(g, name, group, colour, alpha, note)
+    end
+
     # Lofts through a list of [x, loop] stations, where every loop is the same
     # length and index i means the same landmark at every station.
     #
@@ -311,6 +320,56 @@ module Vito
     def cushion_rear_x(seat)
       seat.dig('x_rear', 'value').to_f -
         seat.dig('backrest_thickness', 'value').to_f - backrest_lean(seat)
+    end
+
+    # The backrest measured along its own face — how far forward it reaches
+    # once folded flat.
+    def backrest_panel_length(seat)
+      h = seat.dig('backrest_top_above_floor', 'value').to_f -
+          seat.dig('cushion_top_above_floor', 'value').to_f
+      h / Math.cos(seat.dig('backrest_rake_deg', 'value').to_f * Math::PI / 180)
+    end
+
+    # The fold is a RIGID ROTATION about the bottom-front edge of the panel.
+    # Mirrors internal/spec: hinge, angle and folded height are all derived from
+    # the upright geometry so the two builders cannot disagree.
+    def fold_hinge_x(seat)
+      cushion_rear_x(seat)
+    end
+
+    def fold_angle_deg(seat)
+      90 + seat.dig('backrest_rake_deg', 'value').to_f
+    end
+
+    def rake_rad(seat)
+      seat.dig('backrest_rake_deg', 'value').to_f * Math::PI / 180
+    end
+
+    # A panel lying flat is thickness x cos(rake) tall, not thickness.
+    def folded_top_above_floor(seat)
+      seat.dig('cushion_top_above_floor', 'value').to_f +
+        seat.dig('backrest_thickness', 'value').to_f * Math.cos(rake_rad(seat))
+    end
+
+    def folded_rear_x(seat)
+      fold_hinge_x(seat)
+    end
+
+    def folded_front_x(seat)
+      fold_hinge_x(seat) - (backrest_panel_length(seat) +
+        seat.dig('backrest_thickness', 'value').to_f * Math.sin(rake_rad(seat)))
+    end
+
+    # Turn a [[x, z], ...] profile about a point in the XZ plane.
+    def rotate_xz(loop, px, pz, deg)
+      rad = deg * Math::PI / 180
+      c = Math.cos(rad)
+      s = Math.sin(rad)
+      loop.map do |x, z|
+        dx = x - px
+        dz = z - pz
+        [px + (dx * c) + (dz * s), pz - (dx * s) + (dz * c)]
+      end
     end
 
     # Free half-section at x: the interior with the arch dome carved out, as a
@@ -474,10 +533,20 @@ module Vito
           g&.hidden = true unless keep
 
           backrest = [[crx, zc], [crx + thick, zc], [crx + thick + lean, zt], [crx + lean, zt]]
+          note = "#{thick.round}mm thick, leaning #{lean.round}mm. " \
+                 "Rearmost point X=#{seat.dig('x_rear', 'value').round}."
+          if seat['folded']
+            # The SAME panel, rigidly rotated forward onto the cushion. A box
+            # here would hide the volume a bed platform has to clear.
+            backrest = rotate_xz(backrest, fold_hinge_x(seat), zc, -fold_angle_deg(seat))
+            note = "FOLDED FLAT - #{thick.round}mm thick, top " \
+                   "#{folded_top_above_floor(seat).round}mm above the floor. Rearmost point " \
+                   "X=#{folded_rear_x(seat).round}, " \
+                   "#{(seat.dig('x_rear', 'value').to_f - folded_rear_x(seat)).round}mm " \
+                   'forward of upright.'
+          end
           g = sweep_y(root, "#{labels[key]}#{suffix} - backrest", 'seating', backrest, y_lo, y_hi,
-                      colour: colour, alpha: alpha,
-                      note: "#{thick.round}mm thick, leaning #{lean.round}mm. " \
-                            "Rearmost point X=#{seat.dig('x_rear', 'value').round}.")
+                      colour: colour, alpha: alpha, note: note)
           g&.hidden = true unless keep
         end
 
@@ -547,11 +616,107 @@ module Vito
 
     def modules(root, spec, floor_z)
       (spec['modules'] || []).each do |m|
-        box(root, m['name'], 'build',
-            m['x'][0].to_f, m['x'][1].to_f, m['y'][0].to_f, m['y'][1].to_f,
-            floor_z + m['z_from_floor'][0].to_f, floor_z + m['z_from_floor'][1].to_f,
-            colour: :module, alpha: 1.0, note: m['note'])
+        x0 = m['x'][0].to_f
+        x1 = m['x'][1].to_f
+        y0 = m['y'][0].to_f
+        y1 = m['y'][1].to_f
+        z0 = floor_z + m['z_from_floor'][0].to_f
+        z1 = floor_z + m['z_from_floor'][1].to_f
+
+        case m['type']
+        when 'cylinder'
+          cylinder_module(root, m, x0, x1, y0, y1, z0, z1)
+        when 'carcass'
+          carcass_panels(m, x0, x1, y0, y1, z0, z1).each do |pl|
+            box(root, "#{m['name']} - #{pl[:label]}", 'build',
+                pl[:x0], pl[:x1], pl[:y0], pl[:y1], pl[:z0], pl[:z1],
+                colour: :module, alpha: 1.0, note: pl[:note])
+          end
+        else
+          box(root, m['name'], 'build', x0, x1, y0, y1, z0, z1,
+              colour: :module, alpha: 1.0, note: m['note'])
+        end
       end
+    end
+
+    # Inscribed in the module's box, so the box stays the honest envelope.
+    def cylinder_module(root, m, x0, x1, y0, y1, z0, z1)
+      axis = m['axis']
+      cx = (x0 + x1) / 2.0
+      cy = (y0 + y1) / 2.0
+      cz = (z0 + z1) / 2.0
+      a, b = case axis
+             when 'x' then [y1 - y0, z1 - z0]
+             when 'y' then [x1 - x0, z1 - z0]
+             else [x1 - x0, y1 - y0]
+             end
+      r = [a, b].min / 2.0
+      # A polygonal prism: SketchUp gets a real face loop, and 32 sides reads as
+      # round at the scale anything in this van is drawn.
+      pts = (0...32).map do |i|
+        th = 2 * Math::PI * i / 32.0
+        [r * Math.cos(th), r * Math.sin(th)]
+      end
+      case axis
+      when 'x'
+        sweep_x(root, m['name'], 'build', pts.map { |u, v| [cy + u, cz + v] }, x0, x1,
+                colour: :module, alpha: 1.0, note: m['note'])
+      when 'y'
+        sweep_y(root, m['name'], 'build', pts.map { |u, v| [cx + u, cz + v] }, y0, y1,
+                colour: :module, alpha: 1.0, note: m['note'])
+      else
+        sweep_z(root, m['name'], 'build', pts.map { |u, v| [cx + u, cy + v] }, z0, z1,
+                colour: :module, alpha: 1.0, note: m['note'])
+      end
+    end
+
+    # The panels you would actually cut. Mirrors carcassPanels in internal/model:
+    # an OPEN face leaves no panel, and its neighbours run out to the full extent
+    # rather than stopping short of a lid that was never there.
+    def carcass_panels(m, x0, x1, y0, y1, z0, z1)
+      t = m['thickness'].to_f
+      open = m['open'] || []
+      off = ->(face) { open.include?(face) ? 0.0 : t }
+      iz0 = z0 + off.call('bottom')
+      iz1 = z1 - off.call('top')
+      iy0 = y0 + off.call('left')
+      iy1 = y1 - off.call('right')
+      panel = "#{t.round}mm panel"
+
+      out = []
+      add = lambda do |face, label, a|
+        out << a.merge(label: label, note: panel) unless open.include?(face)
+      end
+      add.call('bottom', 'base', { x0: x0, x1: x1, y0: y0, y1: y1, z0: z0, z1: z0 + t })
+      add.call('top', 'lid', { x0: x0, x1: x1, y0: y0, y1: y1, z0: z1 - t, z1: z1 })
+      add.call('left', 'left side', { x0: x0, x1: x1, y0: y0, y1: y0 + t, z0: iz0, z1: iz1 })
+      add.call('right', 'right side', { x0: x0, x1: x1, y0: y1 - t, y1: y1, z0: iz0, z1: iz1 })
+      add.call('front', 'front end', { x0: x0, x1: x0 + t, y0: iy0, y1: iy1, z0: iz0, z1: iz1 })
+      add.call('rear', 'rear end', { x0: x1 - t, x1: x1, y0: iy0, y1: iy1, z0: iz0, z1: iz1 })
+
+      n = (m['divisions'] || 1).to_i
+      return out if n <= 1
+
+      ax = m['divide_axis']
+      lo, hi = case ax
+               when 'x' then [x0 + t, x1 - t]
+               when 'y' then [y0 + t, y1 - t]
+               else [z0 + t, z1 - t]
+               end
+      bay = (hi - lo - ((n - 1) * t)) / n.to_f
+      (1...n).each do |i|
+        at = lo + (i * bay) + ((i - 1) * t)
+        pl = { x0: x0 + off.call('front'), x1: x1 - off.call('rear'),
+               y0: iy0, y1: iy1, z0: iz0, z1: iz1 }
+        case ax
+        when 'x' then pl[:x0], pl[:x1] = at, at + t
+        when 'y' then pl[:y0], pl[:y1] = at, at + t
+        else pl[:z0], pl[:z1] = at, at + t
+        end
+        out << pl.merge(label: "divider #{i}",
+                        note: format('%d compartments of %dmm along %s', n, bay.round, ax))
+      end
+      out
     end
 
     # --------------------------------------------------------------- report --

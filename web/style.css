@@ -153,6 +153,18 @@ button.active {
   font-weight: 600;
 }
 
+/* ---------- animate ---------- */
+
+#anim-routes button {
+  text-align: left;
+  margin-top: 6px;
+}
+#anim-motions { margin-top: 12px; }
+#anim-motions button { text-align: left; margin-top: 4px; }
+#anim-motions button:first-child { margin-top: 0; }
+#btn-anim-reset { margin-top: 12px; }
+#anim-readout:empty { display: none; }
+
 input[type="range"] {
   width: 100%;
   margin: 10px 0 6px;

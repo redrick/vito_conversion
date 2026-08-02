@@ -329,6 +329,50 @@ func TestValidateCatchesImpossibleBackrest(t *testing.T) {
 		func(s *Spec) { s.Seating.Row2.BackrestThickness.Value = 900 }, "eats the whole seat")
 }
 
+func TestValidateCatchesFoldingASeatThatIsNotThere(t *testing.T) {
+	mustReject(t, "folding a seat that has been removed",
+		func(s *Spec) { s.Seating.Row3.Folded = true }, "cannot be folded")
+}
+
+// Every folded number is derived from the upright panel by one rigid rotation,
+// so none of them can drift away from the geometry they came from.
+func TestFoldIsARigidRotation(t *testing.T) {
+	s := load(t)
+	r2 := s.Seating.Row2
+	if !r2.Folded {
+		t.Skip("shipped spec no longer folds row 2")
+	}
+
+	// Folding buys back the thickness as well as the lean: the panel swings
+	// about its bottom-FRONT edge, so its whole thickness comes forward too.
+	want := r2.BackrestLean() + r2.BackrestThickness.Value
+	if got := r2.XRear.Value - r2.FoldedRearX(); math.Abs(got-want) > 1e-9 {
+		t.Errorf("folding reclaims %g mm, want lean+thickness %g", got, want)
+	}
+	if r2.FoldedRearX() != r2.FoldHingeX() {
+		t.Errorf("folded rearmost %g is not the hinge %g", r2.FoldedRearX(), r2.FoldHingeX())
+	}
+	if got, want := r2.FoldAngleDeg(), 90+r2.BackrestRakeDeg.Value; math.Abs(got-want) > 1e-9 {
+		t.Errorf("fold angle %g, want 90 plus the %g rake", got, r2.BackrestRakeDeg.Value)
+	}
+
+	// A panel lying flat is thinner than its own thickness, by cos(rake).
+	top := r2.FoldedTopAboveFloor()
+	if top <= r2.CushionTopAboveFloor.Value {
+		t.Errorf("folded top %g is not above the cushion %g", top, r2.CushionTopAboveFloor.Value)
+	}
+	if top >= r2.CushionTopAboveFloor.Value+r2.BackrestThickness.Value {
+		t.Errorf("folded top %g ignores the rake — it should be thinner than %g thick",
+			top, r2.BackrestThickness.Value)
+	}
+	if r2.OccupiedTopAboveFloor() != top || r2.OccupiedRearX() != r2.FoldedRearX() {
+		t.Error("occupied extents disagree with the folded extents")
+	}
+	if r2.FoldedFrontX() >= r2.FoldedRearX() {
+		t.Errorf("folded pack runs backwards: %g to %g", r2.FoldedFrontX(), r2.FoldedRearX())
+	}
+}
+
 func TestValidateCatchesUnderSeatAboveTheCushion(t *testing.T) {
 	mustReject(t, "under-seat clearance above the cushion top",
 		func(s *Spec) { s.Seating.Row2.UnderSeatClearHeight.Value = 600 }, "cannot reach above")
@@ -382,4 +426,186 @@ func TestRangeHelpers(t *testing.T) {
 	if r.Overlaps(Range{300, 400}, 1) {
 		t.Error("ranges touching at a point should not count as overlapping")
 	}
+}
+
+// -----------------------------------------------------------------------------
+// Motion and fittings
+// -----------------------------------------------------------------------------
+
+func TestPivotEdgeResolvesAgainstTheModuleBox(t *testing.T) {
+	m := Module{X: Range{100, 500}, Y: Range{-200, 200}, ZFromFloor: Range{10, 90}}
+	cases := []struct {
+		edge, axis string
+		want       [3]float64
+	}{
+		{"rear-top", "y", [3]float64{500, 0, 1090}},
+		{"front-bottom", "y", [3]float64{100, 0, 1010}},
+		{"right-top", "x", [3]float64{300, 200, 1090}},
+		{"left-bottom", "x", [3]float64{300, -200, 1010}},
+		// A vertical hinge does not care about Z, so it stays at the middle.
+		{"front-right", "z", [3]float64{100, 200, 1050}},
+		{"rear-left", "z", [3]float64{500, -200, 1050}},
+	}
+	for _, c := range cases {
+		mo := Motion{Kind: "hinge", Axis: c.axis, Amount: 90, PivotEdge: c.edge}
+		if got := mo.PivotOf(m, 1000); got != c.want {
+			t.Errorf("%s about %s resolved to %v, want %v", c.edge, c.axis, got, c.want)
+		}
+	}
+}
+
+func TestValidateCatchesAHingeAxisThatCannotUseThatEdge(t *testing.T) {
+	mo := &Motion{Kind: "hinge", Axis: "y", Amount: 180, PivotEdge: "left-top"}
+	err := mo.validate("m.motion")
+	if err == nil || !strings.Contains(err.Error(), "not one of its words") {
+		t.Errorf("a Y hinge on a left edge should be rejected, got %v", err)
+	}
+	// A vertical hinge takes the other pair of words: a door, not a lid.
+	if err := (&Motion{Kind: "hinge", Axis: "z", Amount: 100, PivotEdge: "front-right"}).
+		validate("m.motion"); err != nil {
+		t.Errorf("a Z hinge on a front-right corner is a door: %v", err)
+	}
+	if err := (&Motion{Kind: "hinge", Axis: "z", Amount: 100, PivotEdge: "front-top"}).
+		validate("m.motion"); err == nil {
+		t.Error("a Z hinge cannot turn on a horizontal edge")
+	}
+}
+
+func TestValidateCatchesAHingeWithNoPivotEdge(t *testing.T) {
+	mo := &Motion{Kind: "hinge", Axis: "y", Amount: 180}
+	if err := mo.validate("m.motion"); err == nil || !strings.Contains(err.Error(), "pivot_edge") {
+		t.Errorf("a hinge without a pivot edge should be rejected, got %v", err)
+	}
+}
+
+// A fitting may slide or hinge inside a sliding parent: the translations add
+// and the hinge line is carried along. What does not compose is a rotation
+// inside a rotation.
+func TestValidateCatchesMotionInsideAHingedCarrier(t *testing.T) {
+	mustReject(t, "a fitting inside something that hinges", func(s *Spec) {
+		var hinged string
+		for _, m := range s.Modules {
+			if m.Parent == "" && m.MovesWith == "" && m.Motion != nil && m.Motion.Kind == "hinge" {
+				hinged = m.Name
+			}
+		}
+		if hinged == "" {
+			return
+		}
+		s.Modules = append(s.Modules, Module{
+			Name: "impossible", Type: "box", Parent: hinged,
+			X: Range{2000, 2100}, Y: Range{-10, 10}, ZFromFloor: Range{560, 580},
+			Motion: &Motion{Kind: "slide", Axis: "x", Amount: 50},
+		})
+	}, "nothing carried by it")
+}
+
+func TestFittingsMayHingeInsideASlidingParent(t *testing.T) {
+	s := load(t)
+	for _, m := range s.Modules {
+		if m.Parent == "" || m.Motion == nil || m.Motion.Kind != "hinge" {
+			continue
+		}
+		if m.Motion.PivotEdge == "" {
+			t.Errorf("%s hinges inside a parent but names no edge", m.Name)
+		}
+		return
+	}
+	t.Skip("nothing in the shipped spec hinges inside a parent")
+}
+
+// moves_with carries a part without claiming it is inside anything, which is
+// what a tap standing ON the worktop needs.
+func TestMovesWithIsNotContainment(t *testing.T) {
+	s := load(t)
+	found := false
+	for _, m := range s.Modules {
+		if m.MovesWith == "" {
+			continue
+		}
+		found = true
+		if m.Parent != "" {
+			t.Errorf("%s has both parent and moves_with", m.Name)
+		}
+		var host Module
+		for _, c := range s.Modules {
+			if c.Name == m.MovesWith {
+				host = c
+			}
+		}
+		if host.Name == "" {
+			t.Fatalf("%s moves with %q, which does not exist", m.Name, m.MovesWith)
+		}
+		if m.ZFromFloor[1] <= host.ZFromFloor[1] {
+			t.Errorf("%s fits inside %s, so it should be a parent, not moves_with",
+				m.Name, host.Name)
+		}
+	}
+	if !found {
+		t.Skip("nothing in the shipped spec uses moves_with")
+	}
+}
+
+func TestValidateCatchesBothParentAndMovesWith(t *testing.T) {
+	mustReject(t, "a module claiming both relationships", func(s *Spec) {
+		for i := range s.Modules {
+			if s.Modules[i].Parent != "" {
+				s.Modules[i].MovesWith = s.Modules[i].Parent
+				return
+			}
+		}
+	}, "pick one")
+}
+
+func TestValidateCatchesAnOrphanFitting(t *testing.T) {
+	mustReject(t, "a fitting whose parent does not exist", func(s *Spec) {
+		for i := range s.Modules {
+			if s.Modules[i].Parent != "" {
+				s.Modules[i].Parent = "no_such_drawer"
+				return
+			}
+		}
+	}, "does not exist")
+}
+
+// -----------------------------------------------------------------------------
+// Carcasses
+// -----------------------------------------------------------------------------
+
+func TestValidateCatchesACarcassWithNoThickness(t *testing.T) {
+	mustReject(t, "a carcass with no panel thickness", func(s *Spec) {
+		for i := range s.Modules {
+			if s.Modules[i].IsCarcass() {
+				s.Modules[i].Thickness = 0
+				return
+			}
+		}
+	}, "thickness")
+}
+
+func TestValidateCatchesTooManyDivisions(t *testing.T) {
+	mustReject(t, "more divider than compartment", func(s *Spec) {
+		for i := range s.Modules {
+			if s.Modules[i].IsCarcass() && s.Modules[i].Divisions > 1 {
+				s.Modules[i].Divisions = 200
+				return
+			}
+		}
+	}, "more divider than compartment")
+}
+
+func TestValidateCatchesAnUnknownOpenFace(t *testing.T) {
+	mustReject(t, "an open face that is not a face", func(s *Spec) {
+		for i := range s.Modules {
+			if s.Modules[i].IsCarcass() {
+				s.Modules[i].Open = []string{"sideways"}
+				return
+			}
+		}
+	}, "is not a face")
+}
+
+func TestValidateCatchesAnUnknownModuleType(t *testing.T) {
+	mustReject(t, "an unknown module type",
+		func(s *Spec) { s.Modules[0].Type = "blob" }, "unknown type")
 }

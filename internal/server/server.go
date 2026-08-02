@@ -29,6 +29,12 @@ type wirePart struct {
 	Positions []float64 `json:"positions,omitempty"`
 	Indices   []int     `json:"indices,omitempty"`
 	Lines     []float64 `json:"lines,omitempty"`
+
+	Pivot   *[3]float64  `json:"pivot,omitempty"`
+	Motion  *spec.Motion `json:"motion,omitempty"`
+	Follows string       `json:"follows,omitempty"`
+	Shape   string       `json:"shape,omitempty"`
+	Axis    string       `json:"axis,omitempty"`
 }
 
 type wireEstimate struct {
@@ -53,6 +59,7 @@ type wireModel struct {
 	Parts     []wirePart      `json:"parts"`
 	Estimates []wireEstimate  `json:"estimates"`
 	Findings  []model.Finding `json:"findings"`
+	Routes    []model.Route   `json:"routes,omitempty"`
 	Profile   wireProfile     `json:"profile"`
 	FloorZ    float64         `json:"floor_z"`
 	Bounds    struct {
@@ -99,6 +106,7 @@ func toWire(m *model.Model) wireModel {
 		FloorZ:   m.Spec.Interior.FloorTopZ.Value,
 		Findings: model.Check(m.Spec),
 		Profile:  buildProfile(m.Spec),
+		Routes:   m.Routes,
 	}
 	e := m.Spec.Exterior
 	w.Bounds.Min = [3]float64{-e.FrontOverhang.Value, -e.WidthExclMirrors.Value / 2, 0}
@@ -111,6 +119,8 @@ func toWire(m *model.Model) wireModel {
 		wp := wirePart{
 			Name: p.Name, Label: p.Label, Group: string(p.Group),
 			Colour: p.Colour, Opacity: p.Opacity, Visible: p.Visible, Note: p.Note,
+			Pivot: p.Pivot, Motion: p.Motion, Follows: p.Follows,
+			Shape: p.Shape, Axis: p.Axis,
 		}
 		for _, v := range p.Mesh.Verts {
 			wp.Positions = append(wp.Positions, v.X, v.Y, v.Z)

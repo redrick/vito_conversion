@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"sort"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -284,6 +285,11 @@ type Seat struct {
 	BackrestRakeDeg       Dim `yaml:"backrest_rake_deg" json:"backrest_rake_deg"`
 	UnderSeatClearHeight  Dim `yaml:"under_seat_clear_height" json:"under_seat_clear_height"`
 
+	// Folded means the backrest is tumbled forward onto the cushion. A folded row
+	// occupies a low flat box instead of a raked backrest, which is the whole
+	// point of a fold-flat bench: it is what you build a bed over.
+	Folded bool `yaml:"folded,omitempty" json:"folded"`
+
 	// Bench rows use Width; row 1 uses SeatWidth with YCentres.
 	Width     Dim      `yaml:"width" json:"width"`
 	SeatWidth Dim      `yaml:"seat_width" json:"seat_width"`
@@ -310,6 +316,94 @@ func (s Seat) CushionRearX() float64 {
 
 // CushionDepth is the usable seat-base depth.
 func (s Seat) CushionDepth() float64 { return s.CushionRearX() - s.XFront.Value }
+
+// BackrestPanelLength is the backrest measured along its own face — how far
+// forward it reaches once it is folded flat.
+func (s Seat) BackrestPanelLength() float64 {
+	h := s.BackrestTopAboveFloor.Value - s.CushionTopAboveFloor.Value
+	return h / math.Cos(s.BackrestRakeDeg.Value*math.Pi/180)
+}
+
+// The fold is a RIGID ROTATION of the upright backrest about the bottom-front
+// edge of the panel, which is the only hinge a forward fold can have — hinging
+// at the rear edge would drive the panel through its own cushion. Everything
+// below falls out of that one decision, so the folded pose and the upright pose
+// can never contradict each other and the viewer's animation is exact rather
+// than approximately right.
+
+// FoldHingeX is the longitudinal position of the hinge line.
+func (s Seat) FoldHingeX() float64 { return s.CushionRearX() }
+
+// FoldAngleDeg is how far the panel swings from upright to flat: 90° plus the
+// rake it was already leaning at.
+func (s Seat) FoldAngleDeg() float64 { return 90 + s.BackrestRakeDeg.Value }
+
+func (s Seat) rakeRad() float64 { return s.BackrestRakeDeg.Value * math.Pi / 180 }
+
+// FoldedTopAboveFloor is the height of a folded row: the backrest lying on the
+// cushion. DERIVED, not stored — a panel lying flat is thickness × cos(rake)
+// tall, not thickness, and storing a guess would only let the two drift apart.
+func (s Seat) FoldedTopAboveFloor() float64 {
+	return s.CushionTopAboveFloor.Value + s.BackrestThickness.Value*math.Cos(s.rakeRad())
+}
+
+// FoldedRearX is the rearmost point of a folded row — the hinge itself.
+// Folding therefore buys back the backrest thickness AND the lean, all of which
+// the upright x_rear was hiding.
+func (s Seat) FoldedRearX() float64 { return s.FoldHingeX() }
+
+// FoldedFrontX is how far forward the folded panel reaches.
+func (s Seat) FoldedFrontX() float64 {
+	return s.FoldHingeX() - (s.BackrestPanelLength() + s.BackrestThickness.Value*math.Sin(s.rakeRad()))
+}
+
+// OccupiedRearX is the rearmost point of the seat in its CURRENT state.
+func (s Seat) OccupiedRearX() float64 {
+	if s.Folded {
+		return s.FoldedRearX()
+	}
+	return s.XRear.Value
+}
+
+// OccupiedFrontX is the foremost point of the seat in its current state.
+func (s Seat) OccupiedFrontX() float64 {
+	if s.Folded {
+		return s.FoldedFrontX()
+	}
+	return s.XFront.Value
+}
+
+// RearFaceAt is the seat's rearmost point at one height above the floor. A
+// raked backrest is not a box: at 585 above the floor row 2's rear face is
+// 138mm forward of its own x_rear. Checking a build against the bounding box
+// instead throws that away, and it is exactly the space a bed platform needs.
+//
+// Below the cushion top it returns the backrest foot rather than the cushion
+// rear — conservative, because that is where the seat frame lives.
+func (s Seat) RearFaceAt(zFromFloor float64) float64 {
+	if s.Folded {
+		return s.FoldedRearX()
+	}
+	zc := s.CushionTopAboveFloor.Value
+	zt := s.BackrestTopAboveFloor.Value
+	foot := s.CushionRearX() + s.BackrestThickness.Value
+	switch {
+	case zFromFloor <= zc:
+		return foot
+	case zFromFloor >= zt:
+		return s.XRear.Value
+	default:
+		return foot + s.BackrestLean()*(zFromFloor-zc)/(zt-zc)
+	}
+}
+
+// OccupiedTopAboveFloor is how high the seat reaches in its current state.
+func (s Seat) OccupiedTopAboveFloor() float64 {
+	if s.Folded {
+		return s.FoldedTopAboveFloor()
+	}
+	return s.BackrestTopAboveFloor.Value
+}
 
 // HalfWidth is the seat's half-width, whichever way the row is specified.
 func (s Seat) HalfWidth() float64 {
@@ -351,13 +445,147 @@ type SeatRails struct {
 
 // Module is a piece of the conversion build.
 type Module struct {
-	Name       string `yaml:"name" json:"name"`
-	Type       string `yaml:"type" json:"type"`
-	X          Range  `yaml:"x" json:"x"`
-	Y          Range  `yaml:"y" json:"y"`
-	ZFromFloor Range  `yaml:"z_from_floor" json:"z_from_floor"`
-	Colour     string `yaml:"colour" json:"colour"`
-	Note       string `yaml:"note,omitempty" json:"note,omitempty"`
+	Name       string  `yaml:"name" json:"name"`
+	Type       string  `yaml:"type" json:"type"`
+	X          Range   `yaml:"x" json:"x"`
+	Y          Range   `yaml:"y" json:"y"`
+	ZFromFloor Range   `yaml:"z_from_floor" json:"z_from_floor"`
+	Colour     string  `yaml:"colour" json:"colour"`
+	Note       string  `yaml:"note,omitempty" json:"note,omitempty"`
+	Motion     *Motion `yaml:"motion,omitempty" json:"motion,omitempty"`
+
+	// Parent makes this module a fitting INSIDE another one — a divider, a
+	// shelf, a sink. It must stay inside its parent, and it moves with it, so
+	// pulling a drawer out brings its contents with it instead of leaving them
+	// hanging in mid-air. A fitting may still have a motion of its own; the two
+	// compose, which is how a side drawer inside a slide-out kitchen works.
+	Parent string `yaml:"parent,omitempty" json:"parent,omitempty"`
+
+	// MovesWith is the weaker relationship: this travels with the named module
+	// but makes no claim to be inside it. A tap standing ON the worktop moves
+	// with the galley; it is not in it, and checking containment would be wrong.
+	MovesWith string `yaml:"moves_with,omitempty" json:"moves_with,omitempty"`
+
+	// --- type: carcass ------------------------------------------------------
+	// A carcass is drawn as the panels you would actually cut rather than as a
+	// solid block, so the compartments are visible holes you could put
+	// something in. Clearance checking still uses the outer box.
+	Thickness  float64  `yaml:"thickness,omitempty" json:"thickness,omitempty"`
+	Open       []string `yaml:"open,omitempty" json:"open,omitempty"` // faces to leave off
+	Divisions  int      `yaml:"divisions,omitempty" json:"divisions,omitempty"`
+	DivideAxis string   `yaml:"divide_axis,omitempty" json:"divide_axis,omitempty"`
+
+	// --- type: cylinder -----------------------------------------------------
+	// Inscribed in the module's box, so the box stays the honest envelope and
+	// the clearance checker needs to know nothing about round things.
+	Axis string `yaml:"axis,omitempty" json:"axis,omitempty"`
+}
+
+// IsCarcass reports whether this module is drawn as panels rather than a solid.
+func (m Module) IsCarcass() bool { return m.Type == "carcass" }
+
+// FaceOpen reports whether a named face is left off.
+func (m Module) FaceOpen(face string) bool {
+	for _, f := range m.Open {
+		if f == face {
+			return true
+		}
+	}
+	return false
+}
+
+// Motion is how a part moves in the viewer. Static geometry cannot answer
+// "does that drawer actually clear the door" — you have to watch it move.
+//
+// The part's modelled pose is ALWAYS the rest state (t=0). Amount is where it
+// gets to at t=1: millimetres along Axis for a slide, degrees about Axis for a
+// hinge. A hinge turns about the part's Pivot, which the model computes.
+type Motion struct {
+	Kind   string  `yaml:"kind" json:"kind"`     // slide | hinge
+	Axis   string  `yaml:"axis" json:"axis"`     // x | y | z
+	Amount float64 `yaml:"amount" json:"amount"` // mm for slide, degrees for hinge
+	Label  string  `yaml:"label,omitempty" json:"label,omitempty"`
+	Note   string  `yaml:"note,omitempty" json:"note,omitempty"`
+
+	// PivotEdge names the edge of the module a hinge turns about. Which pair of
+	// words is legal depends on the axis, because an edge has to run ALONG it:
+	//   y : <front|rear>-<bottom|top>   a lid or a flap
+	//   x : <left|right>-<bottom|top>   a lid hinged the other way
+	//   z : <front|rear>-<left|right>   a door, hinged on a vertical corner
+	// Derived from the module's own box rather than given as a point, so it
+	// cannot drift when the box moves.
+	PivotEdge string `yaml:"pivot_edge,omitempty" json:"pivot_edge,omitempty"`
+
+	// Travel is where this part has to be for the van to be driven with the
+	// seats up: 0 = as modelled, 1 = fully moved. Absent means it does not
+	// care. This is what makes "can it go back to stock" a button rather than
+	// a thing you have to remember.
+	Travel *float64 `yaml:"travel,omitempty" json:"travel,omitempty"`
+}
+
+// -----------------------------------------------------------------------------
+// Routes — a body walking a path through the build.
+// -----------------------------------------------------------------------------
+
+// Routes is a moving body plus the paths it takes. It exists because the only
+// honest way to check "can the dog get out of there" is to drive a dog-sized
+// solid along the route and watch what it hits.
+type Routes struct {
+	Confidence Confidence  `yaml:"confidence" json:"confidence"`
+	Note       string      `yaml:"note,omitempty" json:"note,omitempty"`
+	Body       RouteBody   `yaml:"body" json:"body"`
+	Items      []RouteItem `yaml:"items" json:"items"`
+}
+
+// RouteBody is the solid that walks the route, given as its bounding size. The
+// reference point is the centre in X and Y and the UNDERSIDE in Z — its feet.
+type RouteBody struct {
+	Name   string  `yaml:"name" json:"name"`
+	Label  string  `yaml:"label" json:"label"`
+	Length float64 `yaml:"length" json:"length"`
+	Width  float64 `yaml:"width" json:"width"`
+	Height float64 `yaml:"height" json:"height"`
+	Colour string  `yaml:"colour,omitempty" json:"colour,omitempty"`
+	Note   string  `yaml:"note,omitempty" json:"note,omitempty"`
+}
+
+type RouteItem struct {
+	Name      string     `yaml:"name" json:"name"`
+	Label     string     `yaml:"label" json:"label"`
+	Note      string     `yaml:"note,omitempty" json:"note,omitempty"`
+	Waypoints []Waypoint `yaml:"waypoints" json:"waypoints"`
+	Requires  []Requires `yaml:"requires,omitempty" json:"requires,omitempty"`
+
+	// Gates are the openings the route passes through. Headroom along a path
+	// says nothing about the hole at the end of it — a crate 580 tall has a
+	// door only 430 tall, and that is the number that decides whether the
+	// animal can actually get out.
+	Gates []Gate `yaml:"gates,omitempty" json:"gates,omitempty"`
+}
+
+// Gate is a rectangular opening on a route.
+type Gate struct {
+	Name   string  `yaml:"name" json:"name"`
+	Width  float64 `yaml:"width" json:"width"`
+	Height float64 `yaml:"height" json:"height"`
+	Note   string  `yaml:"note,omitempty" json:"note,omitempty"`
+}
+
+// Requires is a part that has to be moved out of the way first. The viewer
+// plays these before the body sets off, which is the point: it shows you the
+// dependency instead of letting you forget it.
+type Requires struct {
+	Part string  `yaml:"part" json:"part"`
+	At   float64 `yaml:"at" json:"at"` // motion position 0..1
+}
+
+// Waypoint is a point on a route. ZFromFloor may be negative — the ground is
+// 535mm below the floor, and getting down there is most of the question.
+type Waypoint struct {
+	X          float64 `yaml:"x" json:"x"`
+	Y          float64 `yaml:"y" json:"y"`
+	ZFromFloor float64 `yaml:"z_from_floor" json:"z_from_floor"`
+	Note       string  `yaml:"note,omitempty" json:"note,omitempty"`
 }
 
 // Spec is the complete vehicle specification.
@@ -372,6 +600,7 @@ type Spec struct {
 	Seating     Seating     `yaml:"seating" json:"seating"`
 	SeatRails   SeatRails   `yaml:"seat_rails" json:"seat_rails"`
 	Modules     []Module    `yaml:"modules" json:"modules"`
+	Routes      Routes      `yaml:"routes" json:"routes"`
 
 	SourcePath string `yaml:"-" json:"source_path"`
 }
@@ -477,7 +706,10 @@ func (s *Spec) Validate() error {
 	if err := s.validateSeating(); err != nil {
 		return err
 	}
-	return s.validateModules()
+	if err := s.validateModules(); err != nil {
+		return err
+	}
+	return s.validateRoutes()
 }
 
 func (s *Spec) validateExterior() error {
@@ -678,6 +910,15 @@ func (s *Spec) validateSeating() error {
 		if st.BackrestRakeDeg.Value < 0 || st.BackrestRakeDeg.Value > 60 {
 			return fmt.Errorf("%s: backrest_rake_deg %g is out of range 0..60", p, st.BackrestRakeDeg.Value)
 		}
+		if st.Folded {
+			if !st.Keep {
+				return fmt.Errorf("%s: folded but keep is false — a seat that is not in the van cannot be folded", p)
+			}
+			if ft := st.FoldedTopAboveFloor(); ft >= st.BackrestTopAboveFloor.Value {
+				return fmt.Errorf("%s: folded height %g is not below the upright backrest top %g — "+
+					"folding it down has to make it lower", p, ft, st.BackrestTopAboveFloor.Value)
+			}
+		}
 	}
 
 	sg := s.Seating
@@ -703,6 +944,255 @@ func (s *Spec) validateModules() error {
 		}
 		if !m.X.Valid() || !m.Y.Valid() || !m.ZFromFloor.Valid() {
 			return fmt.Errorf("modules[%d] %q: each range must be [min, max] with max > min", i, m.Name)
+		}
+		switch m.Type {
+		case "box":
+		case "carcass":
+			if err := validateCarcass(m); err != nil {
+				return err
+			}
+		case "cylinder":
+			if err := validateCylinder(m); err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("modules[%d] %q: unknown type %q (want box, carcass or cylinder)",
+				i, m.Name, m.Type)
+		}
+		if err := m.Motion.validate("modules[" + m.Name + "].motion"); err != nil {
+			return err
+		}
+	}
+	byName := map[string]Module{}
+	for _, m := range s.Modules {
+		byName[m.Name] = m
+	}
+	for _, m := range s.Modules {
+		if m.Parent != "" && m.MovesWith != "" {
+			return fmt.Errorf("modules[%s]: pick one of parent and moves_with — parent already "+
+				"means it moves with", m.Name)
+		}
+		host := m.Parent
+		if host == "" {
+			host = m.MovesWith
+		}
+		if host == "" {
+			continue
+		}
+		carrier, ok := byName[host]
+		if !ok {
+			return fmt.Errorf("modules[%s]: %q does not exist", m.Name, host)
+		}
+		if carrier.Parent != "" || carrier.MovesWith != "" {
+			return fmt.Errorf("modules[%s]: %q is itself carried by something — one level only",
+				m.Name, host)
+		}
+		// The two motions compose. Translations add; a hinge is fine too,
+		// because its pivot is carried along with everything else. What does
+		// not compose is a rotation inside a rotation.
+		if m.Motion != nil && carrier.Motion != nil && carrier.Motion.Kind == "hinge" {
+			return fmt.Errorf("modules[%s]: %q hinges, so nothing carried by it can move "+
+				"independently", m.Name, host)
+		}
+	}
+	return nil
+}
+
+var carcassFaces = map[string]bool{
+	"top": true, "bottom": true, "front": true, "rear": true, "left": true, "right": true,
+}
+
+func validateCarcass(m Module) error {
+	p := "modules[" + m.Name + "]"
+	if m.Thickness <= 0 {
+		return fmt.Errorf("%s: a carcass needs a thickness — that is what makes it panels and not a block", p)
+	}
+	for _, f := range m.Open {
+		if !carcassFaces[f] {
+			return fmt.Errorf("%s: %q is not a face (want top, bottom, front, rear, left or right)", p, f)
+		}
+	}
+	if m.Divisions < 0 {
+		return fmt.Errorf("%s: divisions %d must not be negative", p, m.Divisions)
+	}
+	if m.Divisions > 1 {
+		switch m.DivideAxis {
+		case "x", "y", "z":
+		default:
+			return fmt.Errorf("%s: divide_axis %q must be x, y or z when divisions > 1", p, m.DivideAxis)
+		}
+		span := map[string]Range{"x": m.X, "y": m.Y, "z": m.ZFromFloor}[m.DivideAxis]
+		inner := span.Len() - 2*m.Thickness
+		bay := (inner - float64(m.Divisions-1)*m.Thickness) / float64(m.Divisions)
+		if bay <= m.Thickness {
+			return fmt.Errorf("%s: %d divisions leave bays of %.0fmm in a %.0fmm carcass — "+
+				"that is more divider than compartment", p, m.Divisions, bay, span.Len())
+		}
+	}
+	for _, r := range []Range{m.X, m.Y, m.ZFromFloor} {
+		if r.Len() <= 2*m.Thickness {
+			return fmt.Errorf("%s: %.0fmm of panel does not fit in a %.0fmm span", p, 2*m.Thickness, r.Len())
+		}
+	}
+	return nil
+}
+
+// CrossSpans returns the two spans perpendicular to a cylinder's axis.
+func (m Module) CrossSpans() (float64, float64) {
+	switch m.Axis {
+	case "x":
+		return m.Y.Len(), m.ZFromFloor.Len()
+	case "y":
+		return m.X.Len(), m.ZFromFloor.Len()
+	default:
+		return m.X.Len(), m.Y.Len()
+	}
+}
+
+func validateCylinder(m Module) error {
+	p := "modules[" + m.Name + "]"
+	switch m.Axis {
+	case "x", "y", "z":
+	default:
+		return fmt.Errorf("%s: a cylinder needs axis x, y or z, got %q", p, m.Axis)
+	}
+	a, b := m.CrossSpans()
+	if math.Abs(a-b) > 1 {
+		return fmt.Errorf("%s: a cylinder about %s needs a square cross section, but its box is "+
+			"%.0f by %.0f. Either make them equal or use a box.", p, m.Axis, a, b)
+	}
+	return nil
+}
+
+func (mo *Motion) validate(path string) error {
+	if mo == nil {
+		return nil
+	}
+	switch mo.Kind {
+	case "slide", "hinge":
+	default:
+		return fmt.Errorf("%s: unknown kind %q (want slide or hinge)", path, mo.Kind)
+	}
+	switch mo.Axis {
+	case "x", "y", "z":
+	default:
+		return fmt.Errorf("%s: unknown axis %q (want x, y or z)", path, mo.Axis)
+	}
+	if mo.Kind == "hinge" {
+		if mo.PivotEdge == "" {
+			return fmt.Errorf("%s: a hinge needs a pivot_edge — otherwise it turns about the front axle", path)
+		}
+		if _, _, err := mo.edgeParts(path); err != nil {
+			return err
+		}
+	} else if mo.PivotEdge != "" {
+		return fmt.Errorf("%s: pivot_edge only means something on a hinge", path)
+	}
+	if mo.Amount == 0 {
+		return fmt.Errorf("%s: amount must be non-zero — a motion that goes nowhere is not a motion", path)
+	}
+	if mo.Travel != nil && (*mo.Travel < 0 || *mo.Travel > 1) {
+		return fmt.Errorf("%s: travel %g is outside 0..1", path, *mo.Travel)
+	}
+	return nil
+}
+
+// AxisIndex is 0, 1 or 2 for x, y, z.
+func (mo Motion) AxisIndex() int {
+	return map[string]int{"x": 0, "y": 1, "z": 2}[mo.Axis]
+}
+
+// edgeParts splits pivot_edge into its side and its height, checking both
+// against the hinge axis: a hinge about Y can only run along Y, so it has to
+// sit on a front or rear edge, never a left or right one.
+func (mo Motion) edgeParts(path string) (side, height string, err error) {
+	parts := strings.Split(mo.PivotEdge, "-")
+	if len(parts) != 2 {
+		return "", "", fmt.Errorf("%s: pivot_edge %q should be <front|rear|left|right>-<bottom|top>",
+			path, mo.PivotEdge)
+	}
+	side, height = parts[0], parts[1]
+	legal := map[string][2][2]string{
+		"y": {{"front", "rear"}, {"bottom", "top"}},
+		"x": {{"left", "right"}, {"bottom", "top"}},
+		"z": {{"front", "rear"}, {"left", "right"}},
+	}[mo.Axis]
+	if legal[0][0] == "" {
+		return "", "", fmt.Errorf("%s: a hinge about %s has no edge to turn on", path, mo.Axis)
+	}
+	for i, tok := range []string{side, height} {
+		if tok != legal[i][0] && tok != legal[i][1] {
+			return "", "", fmt.Errorf("%s: a hinge about %s turns on a %s-%s style edge, "+
+				"so %q is not one of its words", path, mo.Axis, legal[0][0], legal[1][0], tok)
+		}
+	}
+	return side, height, nil
+}
+
+// PivotOf resolves pivot_edge against a module's box. Front/rear are the low
+// and high X faces, left/right the low and high Y faces, bottom/top the Z ones.
+// Whatever the edge does not name stays at the middle, which is the only
+// coordinate a rotation about that axis does not care about.
+func (mo Motion) PivotOf(m Module, floorZ float64) [3]float64 {
+	p := [3]float64{m.X.Mid(), m.Y.Mid(), floorZ + m.ZFromFloor.Mid()}
+	a, b, err := mo.edgeParts("")
+	if err != nil {
+		return p
+	}
+	for _, tok := range []string{a, b} {
+		switch tok {
+		case "front":
+			p[0] = m.X[0]
+		case "rear":
+			p[0] = m.X[1]
+		case "left":
+			p[1] = m.Y[0]
+		case "right":
+			p[1] = m.Y[1]
+		case "bottom":
+			p[2] = floorZ + m.ZFromFloor[0]
+		case "top":
+			p[2] = floorZ + m.ZFromFloor[1]
+		}
+	}
+	return p
+}
+
+func (s *Spec) validateRoutes() error {
+	r := s.Routes
+	if len(r.Items) == 0 {
+		return nil
+	}
+	if r.Body.Name == "" {
+		return fmt.Errorf("routes.body: name is required once any route exists")
+	}
+	if r.Body.Length <= 0 || r.Body.Width <= 0 || r.Body.Height <= 0 {
+		return fmt.Errorf("routes.body %q: length, width and height must all be > 0", r.Body.Name)
+	}
+	if !r.Confidence.Known() {
+		return fmt.Errorf("routes: missing or unknown confidence %q", r.Confidence)
+	}
+	byName := map[string]bool{}
+	for _, m := range s.Modules {
+		byName[m.Name] = true
+	}
+	for i, it := range r.Items {
+		if it.Name == "" {
+			return fmt.Errorf("routes.items[%d]: name is required", i)
+		}
+		if len(it.Waypoints) < 2 {
+			return fmt.Errorf("routes.items[%d] %q: need at least 2 waypoints, got %d",
+				i, it.Name, len(it.Waypoints))
+		}
+		for _, req := range it.Requires {
+			if !byName[req.Part] {
+				return fmt.Errorf("routes.items[%d] %q: requires unknown module %q",
+					i, it.Name, req.Part)
+			}
+			if req.At < 0 || req.At > 1 {
+				return fmt.Errorf("routes.items[%d] %q: requires[%s].at %g is outside 0..1",
+					i, it.Name, req.Part, req.At)
+			}
 		}
 	}
 	return nil

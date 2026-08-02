@@ -127,13 +127,328 @@ function buildScene() {
       continue;
     }
 
+    // Anything that moves is re-anchored to its pivot: the geometry is shifted
+    // so the pivot is the object's origin, and the object is put back at the
+    // pivot. Rotation then happens about the real hinge line rather than about
+    // the front axle, and the coordinates on screen are still vehicle
+    // coordinates.
+    if (part.pivot && object.isMesh) {
+      const [px, py, pz] = part.pivot;
+      object.geometry.translate(-px, -py, -pz);
+      object.position.set(px, py, pz);
+    }
+
     object.name = part.name;
     object.visible = part.visible;
     object.userData.part = part;
     partRoot.add(object);
-    meshes.push({ part, object, box: new THREE.Box3().setFromObject(object) });
+    object.updateMatrixWorld(true);
+    meshes.push({
+      part,
+      object,
+      base: object.position.clone(),
+      box: new THREE.Box3().setFromObject(object, true),
+    });
+  }
+  buildAnimations();
+}
+
+// --- animation ------------------------------------------------------------
+//
+// Every animated part has a scalar t in 0..1. t=0 is always the pose the model
+// ships in, so "reset" is unambiguous and the geometry you measure against is
+// the geometry the clearance checker checked.
+
+const DEG = Math.PI / 180;
+const AXIS = { x: 0, y: 1, z: 2 };
+
+const partT = new Map();     // part name -> current t
+const partsByName = new Map();
+const tweens = new Map();    // part name -> {from, to, t0, ms}
+let route = null;            // active route playback
+const readout = document.getElementById('anim-readout');
+
+function meshFor(name) {
+  return meshes.find((m) => m.part.name === name);
+}
+
+// Movement composes along the follows chain: a carcass panel follows its
+// drawer, and a drawer inside the slide-out kitchen follows the kitchen while
+// still sliding sideways itself. Adding two translations is well defined —
+// which is why a fitting is only ever allowed to slide.
+function offsetFor(part) {
+  const v = new THREE.Vector3();
+  let p = part;
+  for (let guard = 0; p && guard < 8; guard++) {
+    const mo = p.motion;
+    if (mo && mo.kind === 'slide') {
+      const i = AXIS[mo.axis];
+      v.setComponent(i, v.getComponent(i) + mo.amount * (partT.get(p.name) || 0));
+    }
+    p = p.follows ? partsByName.get(p.follows) : null;
+  }
+  return v;
+}
+
+function applyAll() {
+  for (const e of meshes) {
+    const part = e.part;
+    if (!part.motion && !part.follows) continue;
+    // Translation comes from everything carrying this part; rotation is its
+    // own. Applied in that order, a door hinged inside a drawer that slides
+    // takes its hinge line with it, which is what a door does.
+    const carrier = part.follows ? partsByName.get(part.follows) : null;
+    const off = carrier ? offsetFor(carrier) : new THREE.Vector3();
+    const mo = part.motion;
+    if (mo && mo.kind === 'slide') {
+      const i = AXIS[mo.axis];
+      off.setComponent(i, off.getComponent(i) + mo.amount * (partT.get(part.name) || 0));
+    } else if (mo && mo.kind === 'hinge') {
+      e.object.rotation[mo.axis] = mo.amount * DEG * (partT.get(part.name) || 0);
+    }
+    e.object.position.copy(e.base).add(off);
   }
 }
+
+function tweenPart(name, to, ms = 750) {
+  if (!meshFor(name)) return;
+  tweens.set(name, { from: partT.get(name) || 0, to, t0: performance.now(), ms });
+}
+
+const easeInOut = (u) => (u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2);
+
+function stepTweens(now) {
+  if (!tweens.size) return;
+  for (const [name, tw] of [...tweens]) {
+    const u = tw.ms <= 0 ? 1 : Math.min(1, (now - tw.t0) / tw.ms);
+    partT.set(name, tw.from + (tw.to - tw.from) * easeInOut(u));
+    if (u >= 1) tweens.delete(name);
+  }
+  applyAll();
+}
+
+// --- route playback -------------------------------------------------------
+
+function polylineAt(points, d) {
+  let acc = 0;
+  for (let i = 0; i + 1 < points.length; i++) {
+    const a = new THREE.Vector3(...points[i]);
+    const b = new THREE.Vector3(...points[i + 1]);
+    const seg = a.distanceTo(b);
+    if (acc + seg >= d || i + 2 === points.length) {
+      const f = seg === 0 ? 0 : Math.min(1, (d - acc) / seg);
+      return { p: a.clone().lerp(b, f), dir: b.clone().sub(a), leg: i };
+    }
+    acc += seg;
+  }
+  return { p: new THREE.Vector3(...points[points.length - 1]), dir: new THREE.Vector3(1, 0, 0), leg: points.length - 2 };
+}
+
+function playRoute(r) {
+  const entry = meshFor(r.part);
+  if (!entry) return;
+  stopRoute();
+
+  // Whatever the route says has to move gets moved first — that dependency is
+  // the most useful thing the animation has to say.
+  let delay = 0;
+  for (const req of r.requires || []) {
+    tweenPart(req.part, req.at, 700);
+    delay = 900;
+  }
+
+  entry.object.visible = true;
+  const cb = document.querySelector(`input[data-layer="${r.part}"]`);
+  if (cb) cb.checked = true;
+
+  const ms = Math.min(9000, Math.max(3000, (r.length_mm / 900) * 1000));
+  route = { r, entry, t0: performance.now() + delay, ms, leg: -1 };
+  setActiveRouteButton(r.name);
+}
+
+function stopRoute() {
+  route = null;
+  setActiveRouteButton(null);
+}
+
+function stepRoute(now) {
+  if (!route) return;
+  const { r, entry, t0, ms } = route;
+  const u = Math.min(1, Math.max(0, (now - t0) / ms));
+  const at = polylineAt(r.points, easeInOut(u) * r.length_mm);
+  entry.object.position.copy(at.p);
+  if (at.dir.lengthSq() > 1) {
+    const yaw = Math.atan2(at.dir.y, at.dir.x);
+    const cur = entry.object.rotation.z;
+    let d = yaw - cur;
+    while (d > Math.PI) d -= 2 * Math.PI;
+    while (d < -Math.PI) d += 2 * Math.PI;
+    entry.object.rotation.z = cur + d * 0.14;
+  }
+  if (at.leg !== route.leg) {
+    route.leg = at.leg;
+    showRouteReadout(r, at.leg);
+  }
+  if (u >= 1) stopRoute();
+}
+
+function showRouteReadout(r, leg) {
+  const note = (r.notes || [])[leg + 1] || (r.notes || [])[leg] || '';
+  const clear = r.clearance;
+  const lines = [
+    `<b>${r.label}</b>`,
+    `${Math.round(r.length_mm)} mm of route`,
+    clear >= 0
+      ? `headroom   <b>${Math.round(clear)} mm</b> over its head`
+      : `<b>fouls the roof by ${Math.round(-clear)} mm</b>`,
+  ];
+  // The hole at the end of the path, not the path. A crate 580 tall has a door
+  // only 430 tall, and that is what decides whether the dog gets out.
+  if (r.tightest_gate_at) {
+    const g = r.tightest_gate;
+    lines.push(g >= 0
+      ? `tightest opening   <b>${Math.round(g)} mm</b> spare at the ${r.tightest_gate_at}`
+      : `<b>will not pass the ${r.tightest_gate_at}</b> — ${Math.round(-g)} mm too big`);
+  }
+  readout.innerHTML = `${lines.join('\n')}\n\n${note}`;
+}
+
+// --- buttons --------------------------------------------------------------
+
+function setActiveRouteButton(name) {
+  for (const b of document.querySelectorAll('#anim-routes button')) {
+    b.classList.toggle('active', b.dataset.route === name);
+  }
+}
+
+function makeButton(parent, label, onClick, cls = '') {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.className = cls;
+  b.addEventListener('click', () => onClick(b));
+  parent.append(b);
+  return b;
+}
+
+// Poses are named sets of part positions, driven by each motion's `travel`
+// value in the spec. Travel is the state the van has to be able to return to;
+// if it cannot be reached, the build is not reversible.
+//
+// The order matters and is physical, not cosmetic: loose panels come out before
+// the seat comes up, and go back in after it goes down.
+function applyPose(pose) {
+  stopRoute();
+  const movers = model.parts.filter((p) => p.motion && p.motion.travel != null);
+  const loose = movers.filter((p) => p.motion.kind !== 'hinge');
+  const hinges = movers.filter((p) => p.motion.kind === 'hinge');
+  const first = pose === 'travel' ? loose : hinges;
+  const second = pose === 'travel' ? hinges : loose;
+
+  for (const p of first) tweenPart(p.name, pose === 'travel' ? p.motion.travel : 0, 800);
+  setTimeout(() => {
+    for (const p of second) tweenPart(p.name, pose === 'travel' ? p.motion.travel : 0, 800);
+  }, 700);
+  for (const p of movers) {
+    const btn = document.querySelector(`button[data-motion="${p.name}"]`);
+    if (btn) btn.classList.toggle('active', pose === 'travel');
+  }
+  for (const b of document.querySelectorAll('#anim-modes button')) {
+    b.classList.toggle('active', b.dataset.pose === pose);
+  }
+  readout.innerHTML = pose === 'travel'
+    ? '<b>Travel</b>\nRow 2 upright, infill panel out.\nEverything else stays exactly where it is built — that is the reversibility test.'
+    : '<b>Sleep</b>\nRow 2 folded, infill panel in.\nBed is flat from the back of row 1 to the rear doors.';
+}
+
+function buildAnimations() {
+  const section = document.getElementById('anim-section');
+  const modes = document.getElementById('anim-modes');
+  const routes = document.getElementById('anim-routes');
+  const motions = document.getElementById('anim-motions');
+  modes.innerHTML = '';
+  routes.innerHTML = '';
+  motions.innerHTML = '';
+  partT.clear();
+  tweens.clear();
+  partsByName.clear();
+  for (const p of model.parts) partsByName.set(p.name, p);
+  route = null;
+  readout.textContent = '';
+
+  const movers = model.parts.filter((p) => p.motion);
+  const hasFold = model.parts.some((p) => p.motion && p.motion.kind === 'hinge');
+  const routeList = model.routes || [];
+  section.classList.toggle('hidden', movers.length === 0 && routeList.length === 0);
+
+  for (const p of movers) partT.set(p.name, 0);
+
+  if (hasFold) {
+    makeButton(modes, 'Travel', () => applyPose('travel')).dataset.pose = 'travel';
+    const sleep = makeButton(modes, 'Sleep', () => applyPose('sleep'));
+    sleep.dataset.pose = 'sleep';
+    sleep.classList.add('active');
+  }
+
+  for (const r of routeList) {
+    const b = makeButton(routes, `▶  ${r.label}`, () => playRoute(r), 'wide');
+    b.dataset.route = r.name;
+    b.title = r.note || '';
+  }
+
+  const slides = movers.filter((p) => p.motion.kind === 'slide' && p.motion.axis === 'x');
+  if (slides.length > 1) {
+    makeButton(motions, 'All drawers in / out', (b) => {
+      const open = !b.classList.contains('active');
+      b.classList.toggle('active', open);
+      for (const p of slides) {
+        tweenPart(p.name, open ? 1 : 0, 900);
+        const btn = document.querySelector(`button[data-motion="${p.name}"]`);
+        if (btn) btn.classList.toggle('active', open);
+      }
+    }, 'wide');
+  }
+
+  for (const p of movers) {
+    // Seat rows are driven by Travel/Sleep, not by a button of their own —
+    // they are the van, not the build.
+    if (p.group === 'seating') continue;
+    const b = makeButton(motions, p.motion.label || p.label, (btn) => {
+      const open = !btn.classList.contains('active');
+      btn.classList.toggle('active', open);
+      tweenPart(p.name, open ? 1 : 0, 850);
+      const unit = p.motion.kind === 'hinge' ? '°' : ' mm';
+      readout.innerHTML = `<b>${p.motion.label || p.label}</b>\n` +
+        `${p.motion.kind} ${p.motion.axis.toUpperCase()} ${Math.round(p.motion.amount)}${unit}\n\n` +
+        (p.motion.note || p.note || '');
+    }, 'wide');
+    b.dataset.motion = p.name;
+  }
+}
+
+function resetAnimations() {
+  stopRoute();
+  for (const name of partT.keys()) tweenPart(name, 0, 500);
+  for (const p of model.parts) {
+    if (p.pivot && !p.motion) {
+      const e = meshFor(p.name);
+      if (e) {
+        e.object.position.copy(e.base);
+        e.object.rotation.set(0, 0, 0);
+        e.object.visible = p.visible;
+        const cb = document.querySelector(`input[data-layer="${p.name}"]`);
+        if (cb) cb.checked = p.visible;
+      }
+    }
+  }
+  for (const b of document.querySelectorAll('#anim-motions button, #anim-modes button')) {
+    b.classList.remove('active');
+  }
+  const sleep = document.querySelector('#anim-modes button[data-pose="sleep"]');
+  if (sleep) sleep.classList.add('active');
+  readout.textContent = '';
+}
+
+document.getElementById('btn-anim-reset').addEventListener('click', resetAnimations);
 
 // --- sidebar --------------------------------------------------------------
 
@@ -220,6 +535,7 @@ function renderLayers() {
       const cb = document.createElement('input');
       cb.type = 'checkbox';
       cb.checked = p.visible;
+      cb.dataset.layer = p.name;
       cb.addEventListener('change', () => {
         const entry = meshes.find((x) => x.part.name === p.name);
         if (entry) entry.object.visible = cb.checked;
@@ -469,6 +785,7 @@ function onClick(ev) {
   if (!hits.length) {
     pickedBox.classList.add('hidden');
     selectionBox.visible = false;
+    selectedObject = null;
     return;
   }
   // Prefer a solid part over the translucent envelopes wrapping everything.
@@ -482,7 +799,11 @@ function showPart(object) {
   document.getElementById('picked-label').textContent = part.label;
   document.getElementById('picked-note').textContent = part.note || '';
 
-  const b = entry.box;
+  // Precise: for a part mid-rotation the transformed bounding box is bigger
+  // than the part, and a readout that grows when you tilt something is worse
+  // than no readout at all.
+  entry.object.updateMatrixWorld(true);
+  const b = entry.box.setFromObject(entry.object, true);
   const refName = measureFromFloor ? 'floor' : 'ground';
   document.getElementById('picked-dims').textContent =
     `size   ${r(b.max.x - b.min.x)} × ${r(b.max.y - b.min.y)} × ${r(b.max.z - b.min.z)} mm\n` +
@@ -493,7 +814,10 @@ function showPart(object) {
   pickedBox.classList.remove('hidden');
   selectionBox.box.copy(b);
   selectionBox.visible = true;
+  selectedObject = object;
 }
+
+let selectedObject = null;
 
 const r = (v) => Math.round(v);
 
@@ -587,6 +911,13 @@ new ResizeObserver(resize).observe(stage);
 resize();
 
 function tick() {
+  const now = performance.now();
+  stepTweens(now);
+  stepRoute(now);
+  if (selectionBox.visible && selectedObject) {
+    selectedObject.updateMatrixWorld(true);
+    selectionBox.box.setFromObject(selectedObject, true);
+  }
   controls.update();
   renderer.render(scene, camera);
   requestAnimationFrame(tick);
