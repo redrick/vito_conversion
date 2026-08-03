@@ -1,3 +1,5 @@
-export/
+# Anchored. An unanchored "export/" also matches internal/export/, which is
+# source, and git will silently refuse to track it.
+/export/
 *.skp
 .DS_Store
