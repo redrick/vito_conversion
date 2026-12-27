@@ -40,6 +40,10 @@ func main() {
 		err = cmdCalibrate(os.Args[2:])
 	case "check":
 		err = cmdCheck(os.Args[2:])
+	case "weight":
+		err = cmdWeight(os.Args[2:])
+	case "strip":
+		err = cmdStrip(os.Args[2:])
 	case "-h", "--help", "help":
 		usage()
 		return
@@ -61,6 +65,8 @@ func usage() {
   vito export     [-spec F] [-out export] [-formats dae,obj,stl] [-solid-only]
   vito info       [-spec F]                            key dimensions and clearances
   vito check      [-spec F]                            validate modules against the van
+  vito weight     [-spec F]                            what it weighs and where it sits
+  vito strip      [-spec F]                            the STK strip-out, lift by lift, alone
   vito calibrate  [-spec F]                            what to go and measure
 
 All dimensions are millimetres. Coordinates: X rearward from the front axle,
@@ -68,13 +74,15 @@ Y right of centreline, Z up from ground level.
 `)
 }
 
-func loadSpec(path string) (*spec.Spec, error) {
-	s, err := spec.Load(path)
-	if err != nil {
-		return nil, err
-	}
-	return s, nil
+// variantFlag adds -variant to a command. The skeleton is a real decision and
+// every command that prints numbers should be able to answer it.
+func variantFlag(fs *flag.FlagSet) *string {
+	return fs.String("variant", "", "which skeleton: leave empty for the spec's own `variants.active`")
 }
+
+func loadSpec(path string) (*spec.Spec, error) { return spec.LoadVariant(path, "") }
+
+func loadVariant(path, variant string) (*spec.Spec, error) { return spec.LoadVariant(path, variant) }
 
 func cmdServe(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
@@ -194,9 +202,10 @@ func writeFile(path string, fn func(*os.File) error) error {
 func cmdInfo(args []string) error {
 	fs := flag.NewFlagSet("info", flag.ExitOnError)
 	specPath := fs.String("spec", defaultSpec, "path to the vehicle spec YAML")
+	variant := variantFlag(fs)
 	_ = fs.Parse(args)
 
-	s, err := loadSpec(*specPath)
+	s, err := loadVariant(*specPath, *variant)
 	if err != nil {
 		return err
 	}
@@ -225,6 +234,18 @@ func cmdInfo(args []string) error {
 	if mt.TailgateCoverMM > 0 {
 		fmt.Printf("  %-26s %8.0f mm  %s\n", "tailgate covers", mt.TailgateCoverMM,
 			"how far the open door reaches behind the rear face")
+	}
+
+	// A build that cannot come back out is not a reversible build, and the only
+	// honest way to know is to measure the assembled carcass against the hole.
+	if f := mt.FixtureSize; f[0] > 0 {
+		rd := s.Apertures.RearDoors
+		fmt.Println("\nGETTING IT BACK OUT (drawers, bed and crate removed first)")
+		fmt.Printf("  %-26s %8.0f mm  %s\n", "carcass length", f[0], "goes through lengthways")
+		fmt.Printf("  %-26s %8.0f mm  %s\n", "carcass width", f[1],
+			fmt.Sprintf("against a %.0f opening — %.0f to spare", rd.Width.Value, rd.Width.Value-f[1]))
+		fmt.Printf("  %-26s %8.0f mm  %s\n", "carcass height", f[2],
+			fmt.Sprintf("against a %.0f opening", rd.Height.Value))
 	}
 
 	fmt.Println("\nWHEEL ARCH PROFILE (it is a dome, not a box)")
@@ -271,12 +292,164 @@ func printConfidence(s *spec.Spec, total int) {
 	}
 }
 
+// cmdStrip prints the strip-out as the job it actually is: a list of things one
+// person has to pick up, in the order the day forces, with the ones that are
+// too heavy called out. The van goes back to stock every two years and nobody
+// is coming to help.
+func cmdStrip(args []string) error {
+	fs := flag.NewFlagSet("strip", flag.ExitOnError)
+	specPath := fs.String("spec", defaultSpec, "path to the vehicle spec YAML")
+	variant := variantFlag(fs)
+	_ = fs.Parse(args)
+
+	s, err := loadVariant(*specPath, *variant)
+	if err != nil {
+		return err
+	}
+	st := model.StripPlan(s)
+
+	fmt.Println("PUTTING THE THIRD ROW BACK, ON YOUR OWN")
+	stage := 0
+	for _, l := range st.Lifts {
+		if l.Stage != stage {
+			stage = l.Stage
+			fmt.Printf("\n%d. %s\n", stage, model.StageName(stage))
+		}
+		flag := "   "
+		if !l.Solo() {
+			flag = "!! "
+		}
+		extra := ""
+		if l.Parts > 1 {
+			extra = fmt.Sprintf("  %d parts bolted together", l.Parts)
+		}
+		fmt.Printf("  %s%-28s %6.1f kg  %5.0f mm long  limit %4.1f%s\n",
+			flag, l.Name, l.Kg, l.LongMm, l.LimitKg, extra)
+	}
+
+	fmt.Printf("\n  %-30s %6.1f kg in %d lifts\n", "carried out in total", st.TotalKg, len(st.Lifts))
+	fmt.Printf("  %-30s %6.1f kg\n", "heaviest single lift", st.WorstKg)
+	if st.OverLimit > 0 {
+		fmt.Printf("  %-30s %6d\n", "lifts one person cannot do", st.OverLimit)
+		fmt.Println("\nThe limit falls with length: 25 kg at 700 mm, 16 at 1200, 10 at 1800 —")
+		fmt.Println("a long panel cannot be held against the body, and this one goes out over")
+		fmt.Println("a sill. Splitting a piece in two halves the weight AND shortens it, so it")
+		fmt.Println("buys twice: the limit goes up as the load comes down.")
+	} else {
+		fmt.Println("\nEvery piece is inside one person's limit for its size.")
+	}
+	return nil
+}
+
+func cmdWeight(args []string) error {
+	fs := flag.NewFlagSet("weight", flag.ExitOnError)
+	specPath := fs.String("spec", defaultSpec, "path to the vehicle spec YAML")
+	variant := variantFlag(fs)
+	_ = fs.Parse(args)
+
+	s, err := loadVariant(*specPath, *variant)
+	if err != nil {
+		return err
+	}
+	w := model.Weigh(s)
+
+	fmt.Println("WHAT IT WEIGHS")
+	fmt.Printf("  %-26s %8.0f kg  %s\n", "the build itself", w.BuildKg,
+		"everything you cut and bolt in — the number a module kit quotes")
+	fmt.Printf("  %-26s %8.0f kg  %s\n", "gear you carry in it", w.GearKg,
+		"crate, cooler, power station — lift them out and the van is unchanged")
+	fmt.Printf("  %-26s %8.0f kg  %s\n", "what you pack in it", w.PayloadKg,
+		"water, food, clothes, tools")
+	fmt.Printf("  %-26s %8.0f kg\n", "total", w.TotalKg)
+
+	fmt.Println("\nBY MATERIAL")
+	type mk struct {
+		name string
+		kg   float64
+	}
+	var mats []mk
+	for k, v := range w.ByMaterial {
+		mats = append(mats, mk{k, v})
+	}
+	sort.Slice(mats, func(i, j int) bool { return mats[i].kg > mats[j].kg })
+	for _, m := range mats {
+		fmt.Printf("  %-26s %8.1f kg\n", m.name, m.kg)
+	}
+
+	// The decision this whole page exists for: which sheet material.
+	fmt.Println("\nTHE SAME BUILD IN A DIFFERENT SHEET")
+	for _, alt := range s.Materials.Items {
+		if !strings.HasPrefix(alt.Name, "ply_") {
+			continue
+		}
+		swapped := *s
+		mods := make([]spec.Module, len(s.Modules))
+		copy(mods, s.Modules)
+		for i := range mods {
+			if strings.HasPrefix(mods[i].Material, "ply_") {
+				mods[i].Material = alt.Name
+			}
+		}
+		swapped.Modules = mods
+		alt2 := model.Weigh(&swapped)
+		fmt.Printf("  %-26s %8.0f kg  %s\n", alt.Name, alt2.BuildKg,
+			fmt.Sprintf("%+.0f kg against what is specified now", alt2.BuildKg-w.BuildKg))
+	}
+
+	fmt.Println("\nWHERE THE WEIGHT ACTUALLY IS")
+	byGroup := w.ByGroup()
+	for _, g := range []string{"boxes", "bed", "skeleton", "bought and loose", "gear"} {
+		if byGroup[g] == 0 {
+			continue
+		}
+		fmt.Printf("  %-26s %8.1f kg\n", g, byGroup[g])
+	}
+	fmt.Printf("  %s\n", "the skeleton is the smallest of these — change the boxes before the frame")
+
+	fmt.Println("\nIF THE CARCASSES WERE CUT THINNER")
+	for _, t := range []float64{12, 9, 6.5} {
+		kg := model.IfCarcassThickness(s, t)
+		fmt.Printf("  %-26s %8.0f kg  %+.0f kg\n", fmt.Sprintf("%.1f mm drawer sides", t), kg, kg-w.BuildKg)
+	}
+
+	fmt.Println("\nWHERE IT SITS")
+	fmt.Printf("  %-26s %8.0f mm  %s\n", "centre of gravity, X", w.CoG[0],
+		fmt.Sprintf("rear axle is at %.0f", s.Exterior.Wheelbase.Value))
+	fmt.Printf("  %-26s %8.0f mm  %s\n", "centre of gravity, height", w.CoG[2],
+		"above ground — lower is better on a 4x4")
+	fmt.Printf("  %-26s %8.0f kg  %s\n", "onto the rear axle", w.RearKg, "of the total above")
+	fmt.Printf("  %-26s %8.0f kg  %s\n", "onto the front axle", w.FrontKg, "")
+	fmt.Printf("  %-26s %8.0f kg  %s\n", "behind the rear axle", w.BehindRearAxleKg,
+		"levering the nose UP, not pressing it down")
+
+	fmt.Println("\nHEAVIEST FIRST")
+	for i, p := range w.Parts {
+		if i >= 12 {
+			fmt.Printf("  ... and %d more\n", len(w.Parts)-12)
+			break
+		}
+		total := p.Kg + p.PayloadK
+		gear := ""
+		if p.PayloadK > 0 {
+			gear = fmt.Sprintf(" (%.0f of it is what you put in it)", p.PayloadK)
+		}
+		fmt.Printf("  %-30s %6.1f kg%s\n", p.Name, total, gear)
+	}
+
+	if len(w.Unweighed) > 0 {
+		fmt.Printf("\nNOT WEIGHED (%d): %s\n", len(w.Unweighed), strings.Join(w.Unweighed, ", "))
+	}
+	fmt.Println("\nDensities are book figures. Weigh a sheet before you trust the total.")
+	return nil
+}
+
 func cmdCheck(args []string) error {
 	fs := flag.NewFlagSet("check", flag.ExitOnError)
 	specPath := fs.String("spec", defaultSpec, "path to the vehicle spec YAML")
+	variant := variantFlag(fs)
 	_ = fs.Parse(args)
 
-	s, err := loadSpec(*specPath)
+	s, err := loadVariant(*specPath, *variant)
 	if err != nil {
 		return err
 	}

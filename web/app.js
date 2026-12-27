@@ -54,6 +54,10 @@ scene.add(selectionBox);
 // --- state ----------------------------------------------------------------
 let model = null;
 let meshes = [];
+
+// A hook for driving the viewer from the console or a browser-automation
+// session: nothing in the app reads it, it just makes the scene inspectable.
+window.__vito = { get meshes() { return meshes; }, scene, get model() { return model; } };
 let floorZ = 0;
 let measureFromFloor = true;
 
@@ -62,7 +66,10 @@ let measureFromFloor = true;
 async function load() {
   let res, data;
   try {
-    res = await fetch('/api/model', { cache: 'no-store' });
+    // The skeleton variant rides in the query string, so a reload is all it
+    // takes to look at a different build.
+    const v = new URLSearchParams(location.search).get('variant');
+    res = await fetch('/api/model' + (v ? '?variant=' + encodeURIComponent(v) : ''), { cache: 'no-store' });
     data = await res.json();
   } catch (e) {
     return showError(`Could not reach the server.\n\n${e}`);
@@ -150,7 +157,47 @@ function buildScene() {
       box: new THREE.Box3().setFromObject(object, true),
     });
   }
+  measureExplode();
   buildAnimations();
+  buildVariants();
+  applyColourMode();
+}
+
+// --- exploded view ---------------------------------------------------------
+//
+// A stack of panels sitting flush against each other reads as one lump of
+// timber, which is why "it is all wood" is what the model looked like however
+// it was coloured: you cannot see a 9 mm drawer side that is touching a 25 mm
+// platform that is touching a bearer. Pushing every piece out along the line
+// from the centre of the build separates the layers without moving anything
+// relative to anything else, so the skeleton becomes visible and it is still
+// obvious what belongs where.
+//
+// Deliberately radial-from-centroid rather than a per-group offset: the parts
+// keep their arrangement, so an exploded drawer is still recognisably a drawer.
+let explodeT = 0;
+const buildCentre = new THREE.Vector3();
+
+function measureExplode() {
+  const c = new THREE.Vector3();
+  let n = 0;
+  for (const e of meshes) {
+    if (e.part.group !== 'build') continue;
+    e.centre = e.box.getCenter(new THREE.Vector3());
+    c.add(e.centre);
+    n++;
+  }
+  if (n) c.divideScalar(n);
+  buildCentre.copy(c);
+}
+
+// How far things fly apart at full slider. Enough to open every joint in this
+// build without throwing the far corners off screen.
+const EXPLODE_GAIN = 1.15;
+
+function explodeOffset(part, e) {
+  if (explodeT <= 0 || part.group !== 'build' || !e.centre) return null;
+  return new THREE.Vector3().subVectors(e.centre, buildCentre).multiplyScalar(explodeT * EXPLODE_GAIN);
 }
 
 // --- animation ------------------------------------------------------------
@@ -190,10 +237,96 @@ function offsetFor(part) {
   return v;
 }
 
+// --- taking the whole build out --------------------------------------------
+//
+// The claim this conversion is built on is that the van goes back to stock.
+// A claim like that is worth exactly nothing until you watch it happen, so:
+// removalT runs 0 (installed) to 1 (parked on the ground behind the van), and
+// every part leaves in the pass it actually belongs to. Drawers first, because
+// they lift off their own runners; then the bed, which is sheets and rails;
+// then the crate, which only ever stood there; then the frame, in one piece,
+// because everything else was standing on it.
+//
+// The parts land in the same arrangement they were in, 2400 mm behind the van.
+// That is deliberate — what comes out is a piece of furniture, and this is the
+// only view in which you can walk round it.
+const REMOVAL_EXIT = 2400;
+const REMOVAL_LIFT = { 1: 15, 2: 30, 3: 40, 4: 0 };
+const REMOVAL_STAGES = 4;
+const REMOVAL_LABELS = {
+  1: 'Drawers off their runners',
+  2: 'Mattress, deck sheets, side bearers',
+  3: 'Dog crate lifted out',
+  4: 'Frame unbolted from the seat rails',
+};
+let removalT = 0;
+let removalTween = null;
+
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+function removalOffset(part) {
+  const stage = part.removal;
+  if (!stage || removalT <= 0) return null;
+  // Stages overlap by half so the sequence reads as one movement rather than
+  // four separate ones with pauses.
+  const span = 1 / (REMOVAL_STAGES + 1);
+  const u = clamp01((removalT - (stage - 1) * span) / (2 * span));
+  if (u <= 0) return null;
+
+  const lift = REMOVAL_LIFT[stage] ?? 20;
+  // Up off whatever it was resting on, back out through the doors, then down
+  // the 535 from the van floor to the ground, because that is where you put
+  // things you have just carried out of a van.
+  //
+  // The lift has to come back OFF at the end. Left on, each pass would land
+  // 15, 30 or 40 mm higher than the one below it and the reassembled build
+  // would be a stack of floating layers instead of the thing you just carried.
+  const clear = lift * (u < 0.2 ? u / 0.2 : u > 0.8 ? (1 - u) / 0.2 : 1);
+  const down = (floorZ || 0) * easeInOut(clamp01((u - 0.8) / 0.2));
+  const dx = REMOVAL_EXIT * easeInOut(clamp01((u - 0.15) / 0.7));
+  return new THREE.Vector3(dx, 0, clear - down);
+}
+
+function setRemoval(to, ms = 4200) {
+  removalTween = { from: removalT, to, t0: performance.now(), ms };
+  // Stock means stock: the seats go back up as the build comes out.
+  for (const p of model.parts) {
+    if (p.group === 'seating' && p.motion && p.motion.travel != null) {
+      tweenPart(p.name, to > 0 ? p.motion.travel : 0, 1200);
+    }
+  }
+  readout.innerHTML = to > 0
+    ? '<b>Taking it out</b>\n' + Object.values(REMOVAL_LABELS).map((s, i) => `${i + 1}. ${s}`).join('\n') +
+      '\n\nNothing here is glued or screwed to the body. The only fixings are the\nbolts through the platform into the factory seat rails.'
+    : '<b>Putting it back</b>\nThe same four passes, in reverse — which is also the order you build it in.';
+}
+
+function stepRemoval(now) {
+  if (!removalTween) return;
+  const tw = removalTween;
+  const u = tw.ms <= 0 ? 1 : Math.min(1, (now - tw.t0) / tw.ms);
+  removalT = tw.from + (tw.to - tw.from) * u;
+  applyAll();
+  if (u >= 1) removalTween = null;
+  // DELIBERATELY DOES NOT TOUCH THE CAMERA. Where you are looking from is your
+  // decision, and having it snapped back to a default every time an animation
+  // finishes is infuriating — you lose the angle you were studying. The view
+  // buttons re-frame on whatever is visible when you ask them to.
+}
+
 function applyAll() {
   for (const e of meshes) {
     const part = e.part;
-    if (!part.motion && !part.follows) continue;
+    const removal = removalOffset(part);
+    const blown = explodeOffset(part, e);
+    if (!part.motion && !part.follows && !removal && !blown) {
+      e.object.position.copy(e.base);
+      continue;
+    }
+    if (!part.motion && !part.follows && !removal) {
+      e.object.position.copy(e.base).add(blown);
+      continue;
+    }
     // Translation comes from everything carrying this part; rotation is its
     // own. Applied in that order, a door hinged inside a drawer that slides
     // takes its hinge line with it, which is what a door does.
@@ -206,6 +339,8 @@ function applyAll() {
     } else if (mo && mo.kind === 'hinge') {
       e.object.rotation[mo.axis] = mo.amount * DEG * (partT.get(part.name) || 0);
     }
+    if (removal) off.add(removal);
+    if (blown) off.add(blown);
     e.object.position.copy(e.base).add(off);
   }
 }
@@ -330,24 +465,58 @@ function makeButton(parent, label, onClick, cls = '') {
   return b;
 }
 
+// The order things move in is physical, not cosmetic, and it is not guesswork
+// either: every motion that depends on another one says so in its `requires`,
+// so the sequence is a topological sort of that graph. Fold the mattress before
+// shoving the stack back, shove the stack before flipping the panel onto the
+// deck it just left. Played in the wrong order the animation is a lie — an
+// unfolded mattress section slides 560 out through the back doors — and worse,
+// it is the order your hands have to work in.
+function motionStages(parts) {
+  const byName = new Map(parts.filter((p) => p.motion).map((p) => [p.name, p]));
+  const memo = new Map();
+  const level = (p, guard) => {
+    if (memo.has(p.name)) return memo.get(p.name);
+    memo.set(p.name, 0); // breaks a cycle rather than hanging on one
+    let l = 0;
+    if (guard < 8) {
+      for (const r of p.motion.requires || []) {
+        const dep = byName.get(r.part);
+        if (dep && dep !== p) l = Math.max(l, level(dep, guard + 1) + 1);
+      }
+    }
+    memo.set(p.name, l);
+    return l;
+  };
+  const stages = [];
+  for (const p of byName.values()) {
+    const l = level(p, 0);
+    (stages[l] ||= []).push(p);
+  }
+  return stages.map((s) => s || []);
+}
+
 // Poses are named sets of part positions, driven by each motion's `travel`
 // value in the spec. Travel is the state the van has to be able to return to;
 // if it cannot be reached, the build is not reversible.
-//
-// The order matters and is physical, not cosmetic: loose panels come out before
-// the seat comes up, and go back in after it goes down.
 function applyPose(pose) {
   stopRoute();
   const movers = model.parts.filter((p) => p.motion && p.motion.travel != null);
-  const loose = movers.filter((p) => p.motion.kind !== 'hinge');
-  const hinges = movers.filter((p) => p.motion.kind === 'hinge');
-  const first = pose === 'travel' ? loose : hinges;
-  const second = pose === 'travel' ? hinges : loose;
+  const moving = new Set(movers.map((p) => p.name));
+  const stages = motionStages(model.parts)
+    .map((s) => s.filter((p) => moving.has(p.name)))
+    .filter((s) => s.length);
+  // Into travel, dependencies first; back out of it, the same steps undone in
+  // reverse — which is what taking something apart actually looks like.
+  const order = pose === 'travel' ? stages : [...stages].reverse();
+  order.forEach((stage, i) => {
+    const play = () => {
+      for (const p of stage) tweenPart(p.name, pose === 'travel' ? p.motion.travel : 0, 800);
+    };
+    if (i === 0) play();
+    else setTimeout(play, 700 * i);
+  });
 
-  for (const p of first) tweenPart(p.name, pose === 'travel' ? p.motion.travel : 0, 800);
-  setTimeout(() => {
-    for (const p of second) tweenPart(p.name, pose === 'travel' ? p.motion.travel : 0, 800);
-  }, 700);
   for (const p of movers) {
     const btn = document.querySelector(`button[data-motion="${p.name}"]`);
     if (btn) btn.classList.toggle('active', pose === 'travel');
@@ -389,22 +558,72 @@ function buildAnimations() {
     sleep.classList.add('active');
   }
 
+  // Take it out / put it back, and then look at what came out on its own.
+  if (model.parts.some((p) => p.removal)) {
+    const out = makeButton(modes, 'Take it out', (b) => {
+      const leaving = !b.classList.contains('active');
+      b.classList.toggle('active', leaving);
+      b.textContent = leaving ? 'Put it back' : 'Take it out';
+      setRemoval(leaving ? 1 : 0);
+      if (leaving) stopRoute();
+    });
+    out.title = 'Empty the van in the four passes it actually takes, and leave it stock';
+
+    makeButton(modes, 'Build only', (b) => {
+      const only = !b.classList.contains('active');
+      b.classList.toggle('active', only);
+      showOnlyTheBuild(only);
+    }).title = 'Hide the van and look at the furniture on its own';
+  }
+
   for (const r of routeList) {
     const b = makeButton(routes, `▶  ${r.label}`, () => playRoute(r), 'wide');
     b.dataset.route = r.name;
     b.title = r.note || '';
   }
 
-  const slides = movers.filter((p) => p.motion.kind === 'slide' && p.motion.axis === 'x');
+  // Move one thing, and whatever it says has to move first moves first — and
+  // goes back last. A hatch under a mattress is not one button's worth of work
+  // unless the button knows that. Shared, because the "all drawers" button used
+  // to do its own thing and got it wrong.
+  const setMotion = (p, open) => {
+    const btn = document.querySelector(`button[data-motion="${p.name}"]`);
+    if (btn) btn.classList.toggle('active', open);
+    const needs = p.motion.requires || [];
+    const setNeeds = (t) => {
+      for (const r of needs) {
+        tweenPart(r.part, t, 800);
+        const nb = document.querySelector(`button[data-motion="${r.part}"]`);
+        if (nb) nb.classList.toggle('active', t > 0);
+      }
+    };
+    if (open) {
+      setNeeds(1);
+      setTimeout(() => tweenPart(p.name, 1, 850), needs.length ? 900 : 0);
+    } else {
+      tweenPart(p.name, 0, 850);
+      if (needs.length) setTimeout(() => setNeeds(0), 900);
+    }
+  };
+
+  // A DRAWER IS A THING ON RUNNERS. The mattress stacks also slide along X, and
+  // sweeping them up with the drawers was wrong twice over: they are not
+  // drawers, and moving them without their `requires` shoves an UNFOLDED stack
+  // 560 rearward and out through the back doors — the exact mistake that
+  // motion's own note exists to warn about. The spec already draws the
+  // distinction by giving foam-on-a-deck no hardware, so ask for hardware.
+  const onRunners = (p) =>
+    p.motion.kind === 'slide' && p.motion.axis === 'x' &&
+    !(p.motion.slide && p.motion.slide.mount === 'none');
+
+  const slides = movers.filter(onRunners);
   if (slides.length > 1) {
     makeButton(motions, 'All drawers in / out', (b) => {
       const open = !b.classList.contains('active');
       b.classList.toggle('active', open);
-      for (const p of slides) {
-        tweenPart(p.name, open ? 1 : 0, 900);
-        const btn = document.querySelector(`button[data-motion="${p.name}"]`);
-        if (btn) btn.classList.toggle('active', open);
-      }
+      for (const p of slides) setMotion(p, open);
+      readout.innerHTML = `<b>All drawers ${open ? 'out' : 'in'}</b>\n` +
+        slides.map((p) => `${p.motion.label || p.label} — ${Math.round(p.motion.amount)} mm`).join('\n');
     }, 'wide');
   }
 
@@ -413,26 +632,7 @@ function buildAnimations() {
     // they are the van, not the build.
     if (p.group === 'seating') continue;
     const b = makeButton(motions, p.motion.label || p.label, (btn) => {
-      const open = !btn.classList.contains('active');
-      btn.classList.toggle('active', open);
-      // Whatever it says has to move first, moves first — and goes back last.
-      // A hatch under a mattress is not one button's worth of work unless the
-      // button knows that.
-      const needs = p.motion.requires || [];
-      const setNeeds = (t) => {
-        for (const r of needs) {
-          tweenPart(r.part, t, 800);
-          const nb = document.querySelector(`button[data-motion="${r.part}"]`);
-          if (nb) nb.classList.toggle('active', t > 0);
-        }
-      };
-      if (open) {
-        setNeeds(1);
-        setTimeout(() => tweenPart(p.name, 1, 850), needs.length ? 900 : 0);
-      } else {
-        tweenPart(p.name, 0, 850);
-        if (needs.length) setTimeout(() => setNeeds(0), 900);
-      }
+      setMotion(p, !btn.classList.contains('active'));
       const unit = p.motion.kind === 'hinge' ? '°' : ' mm';
       readout.innerHTML = `<b>${p.motion.label || p.label}</b>\n` +
         `${p.motion.kind} ${p.motion.axis.toUpperCase()} ${Math.round(p.motion.amount)}${unit}\n\n` +
@@ -440,6 +640,221 @@ function buildAnimations() {
     }, 'wide');
     b.dataset.motion = p.name;
   }
+}
+
+// Which skeleton. This is NOT an animation and no longer pretends to be one:
+// it reloads the page with a different build from the server. It lived in the
+// Animate panel next to Travel and Sleep, where clicking it threw away every
+// motion you had open — and since the variants differ by four posts and two
+// bearers hidden behind the drawers, the only visible effect was the reset.
+// That is the whole of "the alu frame button does nothing".
+function buildVariants() {
+  const section = document.getElementById('variant-section');
+  const host = document.getElementById('variant-buttons');
+  const readout = document.getElementById('variant-readout');
+  host.innerHTML = '';
+  readout.textContent = '';
+
+  const vars = (model.variants && model.variants.items) || [];
+  section.classList.toggle('hidden', vars.length < 2);
+  if (vars.length < 2) return;
+
+  const active = new URLSearchParams(location.search).get('variant') || model.variants.active;
+  for (const v of vars) {
+    const isActive = v.name === active;
+    const b = makeButton(host, v.label || v.name, () => {
+      // Re-picking the skeleton you are already on would assign an identical
+      // location.search, which no browser treats as navigation — the button
+      // would sit there doing nothing at all. Say so instead.
+      if (isActive) {
+        readout.textContent = `Already built with ${v.label || v.name}.\n\n${v.note || ''}`.trim();
+        return;
+      }
+      readout.textContent = `Loading ${v.label || v.name}…`;
+      const q = new URLSearchParams(location.search);
+      q.set('variant', v.name);
+      location.search = q.toString();
+    });
+    b.title = v.note || '';
+    b.dataset.variant = v.name;
+    b.classList.toggle('active', isActive);
+  }
+
+  // Switching skeletons swaps four posts and two bearers and nothing else, and
+  // every one of them is hidden behind a drawer. Without a way to look at just
+  // those parts the button is indistinguishable from a button that does
+  // nothing, so the section carries its own isolate.
+  const only = makeButton(host, 'Show me the skeleton', (b) => {
+    const on = !b.classList.contains('active');
+    b.classList.toggle('active', on);
+    b.textContent = on ? 'Show the whole build' : 'Show me the skeleton';
+    showOnlyTheFrame(on);
+    if (on) {
+      const kg = model.parts.filter(isFramePart).reduce((a, p) => a + (p.kg || 0), 0);
+      readout.textContent =
+        `${(vars.find((v) => v.name === active) || {}).label || active}\n\n` +
+        `The frame on its own: platform, its bearers, the posts and the rails — ` +
+        `${kg.toFixed(1)} kg.\nThis is the only thing the buttons above change. ` +
+        `Pull it apart with the slider under View.`;
+    } else {
+      describe();
+    }
+  }, 'wide');
+  only.title = 'Hide everything the frame carries and look at the frame itself';
+
+  function describe() {
+    const cur = vars.find((v) => v.name === active);
+    if (!cur) return;
+    readout.textContent =
+      `${cur.label || cur.name}\n\n${cur.note || ''}`.trim() +
+      '\n\nThe variants differ by the posts and bearers only — thin parts behind\n' +
+      'the drawers. Use "Show me the skeleton" above to see what changed.';
+  }
+  describe();
+}
+
+// --- what is it made of ----------------------------------------------------
+//
+// Every module picks a decorative colour, so the 3D was a pile of pastel boxes
+// that said nothing about materials — and read, fairly, as "it is all wood".
+// This colours by material instead, and prints the kilograms beside each one,
+// so the expensive question ("where is the mass, and what is it?") is answered
+// by looking rather than by running the weight report and imagining it.
+//
+// Metalness is set per material too. Steel and aluminium should not be matte
+// pastel: half of "I cannot see any aluminium" was that aluminium was drawn
+// exactly like plywood.
+const MATERIALS = {
+  ply_poplar: { colour: '#c8a165', metal: 0.02, rough: 0.75, tex: 'wood',  label: 'poplar ply' },
+  ply_birch:  { colour: '#e0c089', metal: 0.02, rough: 0.72, tex: 'wood',  label: 'birch ply' },
+  spruce:     { colour: '#a98a52', metal: 0.02, rough: 0.8,  tex: 'wood',  label: 'spruce' },
+  beech_lvl:  { colour: '#d9a06a', metal: 0.02, rough: 0.7,  tex: 'wood',  label: 'beech slats' },
+  alu_profile:{ colour: '#9fb2c4', metal: 0.9,  rough: 0.25, tex: 'metal', label: 'alu profile' },
+  aluminium:  { colour: '#aebfd0', metal: 0.9,  rough: 0.24, tex: 'metal', label: 'aluminium' },
+  steel:      { colour: '#79838f', metal: 0.95, rough: 0.34, tex: 'metal', label: 'steel' },
+  foam_hr:    { colour: '#b8b0c4', metal: 0,    rough: 0.98, tex: 'foam',  label: 'foam' },
+  foam_hr35:  { colour: '#c4bcd0', metal: 0,    rough: 0.98, tex: 'foam',  label: 'foam (HR35)' },
+  bought:     { colour: '#5f6a77', metal: 0.35, rough: 0.6,  tex: null,    label: 'bought in' },
+};
+const UNKNOWN_MATERIAL = { colour: '#5a6472', metal: 0.1, rough: 0.8, label: 'not stated' };
+
+// Colour alone was not enough to tell a steel rail from a ply panel — at a
+// distance, in a dark scene, a grey-blue box and a tan box are both just boxes.
+// Each material family gets a drawn surface as well: grain along the sheet,
+// a brushed streak on metal, an open cell on foam. Generated here rather than
+// loaded, so there are no image files to ship or go missing.
+const textureCache = new Map();
+
+function makeTexture(kind) {
+  if (textureCache.has(kind)) return textureCache.get(kind);
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, 0, 128, 128);
+
+  if (kind === 'wood') {
+    // Long, irregular, close-spaced: it should read as grain at a glance and
+    // vanish into a flat tone up close, not turn the model into a barcode.
+    for (let i = 0; i < 46; i++) {
+      const y = Math.random() * 128;
+      g.strokeStyle = `rgba(0,0,0,${0.04 + Math.random() * 0.09})`;
+      g.lineWidth = 0.5 + Math.random() * 1.4;
+      g.beginPath();
+      g.moveTo(0, y);
+      g.bezierCurveTo(42, y + (Math.random() - 0.5) * 5, 86, y + (Math.random() - 0.5) * 5, 128, y);
+      g.stroke();
+    }
+  } else if (kind === 'metal') {
+    // Brushed, and across the short way, which is how extrusion and rolled
+    // steel actually look.
+    for (let i = 0; i < 150; i++) {
+      const x = Math.random() * 128;
+      g.strokeStyle = `rgba(${Math.random() > 0.5 ? '255,255,255' : '0,0,0'},${0.05 + Math.random() * 0.1})`;
+      g.lineWidth = 0.4 + Math.random();
+      g.beginPath();
+      g.moveTo(x, 0);
+      g.lineTo(x + (Math.random() - 0.5) * 4, 128);
+      g.stroke();
+    }
+  } else if (kind === 'foam') {
+    for (let i = 0; i < 340; i++) {
+      g.fillStyle = `rgba(0,0,0,${0.03 + Math.random() * 0.07})`;
+      g.beginPath();
+      g.arc(Math.random() * 128, Math.random() * 128, 1 + Math.random() * 2.6, 0, Math.PI * 2);
+      g.fill();
+    }
+  } else {
+    textureCache.set(kind, null);
+    return null;
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 3);
+  textureCache.set(kind, tex);
+  return tex;
+}
+
+let byMaterial = false;
+
+function materialStyle(name) {
+  return MATERIALS[name] || UNKNOWN_MATERIAL;
+}
+
+function applyColourMode() {
+  for (const e of meshes) {
+    const part = e.part;
+    const mat = e.object.material;
+    if (!mat || !mat.color) continue;
+    if (byMaterial && part.group === 'build') {
+      const st = materialStyle(part.material);
+      mat.color.set(st.colour);
+      if ('metalness' in mat) mat.metalness = st.metal;
+      if ('roughness' in mat) mat.roughness = st.rough;
+      if ('map' in mat) mat.map = makeTexture(st.tex);
+    } else {
+      mat.color.set(part.colour);
+      if ('metalness' in mat) mat.metalness = 0.02;
+      if ('roughness' in mat) mat.roughness = 0.72;
+      if ('map' in mat) mat.map = null;
+    }
+    mat.needsUpdate = true;
+  }
+  buildMaterialLegend();
+}
+
+function buildMaterialLegend() {
+  const host = document.getElementById('material-legend');
+  if (!host) return;
+  host.innerHTML = '';
+  if (!byMaterial) return;
+
+  // Totalled from the parts themselves, so the legend cannot drift away from
+  // the geometry the way a hand-written key would.
+  const totals = new Map();
+  for (const p of model.parts) {
+    if (p.group !== 'build' || !p.kg) continue;
+    const key = p.material || '';
+    totals.set(key, (totals.get(key) || 0) + p.kg);
+  }
+  const rows = [...totals].sort((a, b) => b[1] - a[1]);
+  for (const [name, kg] of rows) {
+    const st = materialStyle(name);
+    const row = document.createElement('div');
+    row.className = 'legend-row';
+    row.innerHTML =
+      `<span class="legend-swatch" style="background:${st.colour}"></span>` +
+      `<span class="legend-name">${st.label}</span>` +
+      `<span class="legend-kg">${kg.toFixed(1)} kg</span>`;
+    host.appendChild(row);
+  }
+  const total = rows.reduce((a, r) => a + r[1], 0);
+  const foot = document.createElement('div');
+  foot.className = 'legend-row legend-total';
+  foot.innerHTML = `<span class="legend-swatch"></span><span class="legend-name">total</span>` +
+    `<span class="legend-kg">${total.toFixed(1)} kg</span>`;
+  host.appendChild(foot);
 }
 
 function resetAnimations() {
@@ -534,6 +949,48 @@ function renderFindings() {
     b.textContent = title;
     li.append(b, document.createTextNode(f.message));
     list.append(li);
+  }
+}
+
+// Hide everything that is not the furniture. What is left is the thing you are
+// actually building — and once it is out of the van, the thing you would carry
+// into a workshop.
+function showOnlyTheBuild(only) {
+  for (const e of meshes) {
+    const isBuild = e.part.group === 'build' && !!e.part.removal;
+    const visible = only ? isBuild : e.part.visible;
+    e.object.visible = visible;
+    const cb = document.querySelector(`input[data-layer="${e.part.name}"]`);
+    if (cb) cb.checked = visible;
+  }
+}
+
+// THE SKELETON: what is left when the boxes, the bed and the gear are gone —
+// the platform, its bearers, the posts and the rails everything else is screwed
+// to. It is the only part of the build the skeleton buttons actually change,
+// and it is entirely hidden behind the drawers, which is why switching from
+// timber to aluminium looked like it did nothing at all.
+//
+// Defined from what the model already knows rather than from a list of names:
+// anything that comes out in the last pass of the strip (the fixtures), plus
+// anything cut from a framing material. No third source of truth to maintain.
+const FRAME_MATERIALS = new Set(['spruce', 'alu_profile']);
+
+function isFramePart(p) {
+  if (p.group !== 'build') return false;
+  // A carcass is a box that stores things, even when it is bolted in and comes
+  // out with the frame. Leaving the front locker in drowned the posts it was
+  // meant to reveal — six sheets of ply around four 45 x 20 studs.
+  if (p.shape === 'carcass') return false;
+  return p.removal === 4 || FRAME_MATERIALS.has(p.material);
+}
+
+function showOnlyTheFrame(only) {
+  for (const e of meshes) {
+    const visible = only ? isFramePart(e.part) : e.part.visible;
+    e.object.visible = visible;
+    const cb = document.querySelector(`input[data-layer="${e.part.name}"]`);
+    if (cb) cb.checked = visible;
   }
 }
 
@@ -873,18 +1330,40 @@ function onMove(ev) {
 
 // --- views ----------------------------------------------------------------
 
-function sceneCentre() {
+// WHERE THINGS ARE NOW, not where they were loaded. The boxes cached at load
+// time are wrong the moment anything moves, and once the whole build has been
+// carried 2400 mm out of the back of the van, framing on the old ones points
+// the camera at an empty van.
+function sceneBox() {
   const box = new THREE.Box3();
+  const one = new THREE.Box3();
   for (const m of meshes) {
-    if (m.object.visible) box.union(m.box);
+    if (!m.object.visible) continue;
+    m.object.updateMatrixWorld(true);
+    box.union(one.setFromObject(m.object, true));
   }
+  return box;
+}
+
+function sceneCentre() {
+  const box = sceneBox();
   if (box.isEmpty()) return new THREE.Vector3(2000, 0, 1000);
   return box.getCenter(new THREE.Vector3());
 }
 
+let currentView = 'iso';
+
 function setView(name) {
+  currentView = name || currentView;
+  name = currentView;
+  const box = sceneBox();
   const c = sceneCentre();
-  const d = 7500;
+  // Pull back far enough to hold whatever is actually on screen.
+  let d = 7500;
+  if (!box.isEmpty()) {
+    const s = box.getSize(new THREE.Vector3());
+    d = Math.max(3500, Math.max(s.x, s.y, s.z) * 1.45);
+  }
   const positions = {
     iso: [c.x - d * 0.7, c.y - d * 0.8, c.z + d * 0.5],
     side: [c.x, c.y - d, c.z],
@@ -899,9 +1378,34 @@ function setView(name) {
 
 // --- controls wiring ------------------------------------------------------
 
+// The phone drawer. Tapping anything that acts on the model closes it again,
+// because on a phone the panel and the thing it controls cannot both be on
+// screen, and having to close it by hand every time is how a tool gets left
+// on the desk.
+const appEl = document.getElementById('app');
+document.getElementById('btn-panel').addEventListener('click', () => {
+  appEl.classList.toggle('panel-open');
+});
+document.getElementById('sidebar').addEventListener('click', (e) => {
+  if (e.target.closest('button') && matchMedia('(max-width: 820px)').matches) {
+    appEl.classList.remove('panel-open');
+  }
+});
+
+
 for (const btn of document.querySelectorAll('[data-view]')) {
   btn.addEventListener('click', () => setView(btn.dataset.view));
 }
+
+document.getElementById('opt-explode').addEventListener('input', (e) => {
+  explodeT = Number(e.target.value) / 100;
+  applyAll();
+});
+
+document.getElementById('opt-material').addEventListener('change', (e) => {
+  byMaterial = e.target.checked;
+  applyColourMode();
+});
 
 document.getElementById('opt-wire').addEventListener('change', (e) => {
   for (const m of meshes) {
@@ -940,6 +1444,7 @@ resize();
 function tick() {
   const now = performance.now();
   stepTweens(now);
+  stepRemoval(now);
   stepRoute(now);
   if (selectionBox.visible && selectedObject) {
     selectedObject.updateMatrixWorld(true);

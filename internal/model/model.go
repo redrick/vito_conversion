@@ -61,6 +61,24 @@ type Part struct {
 	// A carcass panel follows its drawer; a drawer inside the slide-out kitchen
 	// follows the kitchen and still slides sideways itself.
 	Follows string `json:"follows,omitempty"`
+
+	// Removal is which pass of the strip-out this part leaves the van in, 0 for
+	// anything that is not part of the build. The viewer plays them in order,
+	// which turns "is it really reversible" from a claim into something you
+	// watch happen.
+	Removal int `json:"removal,omitempty"`
+
+	// Material and Kg are what this piece is and what it weighs, carried all the
+	// way to the viewer so the 3D can be coloured by material instead of by a
+	// palette nobody can decode.
+	//
+	// Without these the model looked like it was made of one thing, because
+	// every module picks a decorative colour and nothing on screen says whether
+	// a panel is 12 mm poplar, a spruce post, a beech slat or a steel runner.
+	// "It shows only wood everywhere" was a fair reading of a picture that never
+	// mentioned its materials.
+	Material string  `json:"material,omitempty"`
+	Kg       float64 `json:"kg,omitempty"`
 }
 
 // Route is one animated path for the route body, resolved to absolute
@@ -110,6 +128,34 @@ type Metrics struct {
 	TailgateCoverMM    float64        `json:"tailgate_cover_mm"`
 	Confidence         map[string]int `json:"confidence"`
 	TotalDims          int            `json:"total_dims"`
+
+	// FixtureSize is the carcass with the drawers and the crate taken out —
+	// length, width, height of the one piece that has to come back out of the
+	// rear doors. A build you cannot remove is not a reversible build.
+	FixtureSize [3]float64 `json:"fixture_size"`
+}
+
+// FixtureEnvelope measures everything marked `fixture: true` as one solid.
+func FixtureEnvelope(s *spec.Spec, floorZ float64) [3]float64 {
+	var min, max geom.Vec3
+	seen := false
+	for _, m := range s.Modules {
+		if !m.Fixture {
+			continue
+		}
+		lo := geom.Vec3{X: m.X[0], Y: m.Y[0], Z: floorZ + m.ZFromFloor[0]}
+		hi := geom.Vec3{X: m.X[1], Y: m.Y[1], Z: floorZ + m.ZFromFloor[1]}
+		if !seen {
+			min, max, seen = lo, hi, true
+			continue
+		}
+		min = geom.Vec3{X: math.Min(min.X, lo.X), Y: math.Min(min.Y, lo.Y), Z: math.Min(min.Z, lo.Z)}
+		max = geom.Vec3{X: math.Max(max.X, hi.X), Y: math.Max(max.Y, hi.Y), Z: math.Max(max.Z, hi.Z)}
+	}
+	if !seen {
+		return [3]float64{}
+	}
+	return [3]float64{max.X - min.X, max.Y - min.Y, max.Z - min.Z}
 }
 
 // Palette. Muted, distinguishable, readable in the viewer's dark theme.
@@ -151,6 +197,7 @@ func Build(s *spec.Spec) *Model {
 	m.addApertures(s, floorZ)
 	m.addBuildVolume(s, floorZ, rearX)
 	m.addModules(s, floorZ)
+	m.addHardware(s, floorZ)
 	m.addRoutes(s, floorZ)
 	m.addExteriorEnvelope(s)
 
@@ -436,12 +483,19 @@ func (m *Model) addApertures(s *spec.Spec, floorZ float64) {
 	hw := rd.Width.Value / 2
 	rearX := s.Interior.RearInnerX.Value
 	m.add(Part{
-		Name:    "aperture_rear_doors",
-		Label:   "Rear door opening",
-		Group:   GroupConstraints,
+		Name:  "aperture_rear_doors",
+		Label: "Rear door opening",
+		Group: GroupConstraints,
+		// OFF BY DEFAULT. It is a hole, and the honest way to draw a hole is a
+		// pane across it — but that pane sits in the one place you look through
+		// most, right where the tailgate was, and a constraint you have to see
+		// past every time is a constraint you end up hiding permanently. The
+		// numbers do the work instead: `vito check` measures everything against
+		// this opening whether it is drawn or not. Tick it on when you want to
+		// see the shape.
 		Colour:  colAperture,
 		Opacity: 0.3,
-		Visible: true,
+		Visible: false,
 		Mesh: geom.Box(
 			geom.Vec3{X: rearX, Y: -hw, Z: rd.SillZ.Value},
 			geom.Vec3{X: rearX + 20, Y: hw, Z: rd.SillZ.Value + rd.Height.Value},
@@ -495,7 +549,7 @@ func (m *Model) addApertures(s *spec.Spec, floorZ float64) {
 		Group:   GroupConstraints,
 		Colour:  colAperture,
 		Opacity: 0.3,
-		Visible: true,
+		Visible: false, // same reason as the rear opening: it is a pane in a doorway
 		Mesh: geom.Box(
 			geom.Vec3{X: x0, Y: math.Min(yWall, yWall-20*sign), Z: floorZ},
 			geom.Vec3{X: x1, Y: math.Max(yWall, yWall-20*sign), Z: floorZ + sd.Height.Value},
@@ -771,21 +825,59 @@ func (m *Model) addModules(s *spec.Spec, floorZ float64) {
 			p := mod.Motion.PivotOf(mod, floorZ)
 			pivot = &p
 		}
+		// What it is made of. Something bought is reported as bought rather than
+		// as a material: a cooler is not made of anything the cut list cares
+		// about, and pretending otherwise would put it in the sheet-goods total.
+		material := mod.Material
+		if mod.MassKg != nil {
+			material = "bought"
+		}
 		base := Part{
-			Name:    "module_" + mod.Name,
-			Label:   mod.Name,
-			Group:   GroupBuild,
-			Colour:  colour,
-			Opacity: 1,
-			Visible: true,
-			Note:    mod.Note,
-			Motion:  mod.Motion,
-			Pivot:   pivot,
-			Follows: follows,
-			Shape:   mod.Type,
-			Axis:    mod.Axis,
+			Name:     "module_" + mod.Name,
+			Label:    mod.Name,
+			Group:    GroupBuild,
+			Colour:   colour,
+			Opacity:  1,
+			Visible:  true,
+			Note:     mod.Note,
+			Motion:   mod.Motion,
+			Pivot:    pivot,
+			Follows:  follows,
+			Shape:    mod.Type,
+			Axis:     mod.Axis,
+			Removal:  s.RemovalStageOf(mod),
+			Material: material,
+		}
+		mat, hasMat := s.MaterialByName(mod.Material)
+		solid := solidFractionOf(mod)
+		if mod.MassKg != nil {
+			base.Kg = *mod.MassKg
+		} else if hasMat {
+			base.Kg = volumeOf(mod, floorZ) * solid * mat.Density
 		}
 		switch mod.Type {
+		case "frame":
+			for i, pl := range framePanels(mod, floorZ) {
+				part := base
+				part.Mesh = geom.Box(pl.min, pl.max)
+				part.Note = pl.note
+				if hasMat {
+					v := math.Abs(pl.max.X-pl.min.X) * math.Abs(pl.max.Y-pl.min.Y) *
+						math.Abs(pl.max.Z-pl.min.Z) / 1e9
+					part.Kg = v * solid * mat.Density
+				}
+				if i > 0 {
+					part.Name = "module_" + mod.Name + "_" + pl.suffix
+					part.Label = mod.Name + " — " + pl.label
+					part.Motion, part.Pivot = nil, nil
+					part.Follows = "module_" + mod.Name
+				} else {
+					part.Label = mod.Name + " — " + pl.label
+					part.Note = mod.Note + "\n\n" + pl.note
+				}
+				m.add(part)
+			}
+			continue
 		case "cylinder":
 			axis := map[string]geom.Axis{"x": geom.AxisX, "y": geom.AxisY, "z": geom.AxisZ}[mod.Axis]
 			span := map[string]spec.Range{"x": mod.X, "y": mod.Y, "z": mod.ZFromFloor}[mod.Axis]
@@ -807,10 +899,24 @@ func (m *Model) addModules(s *spec.Spec, floorZ float64) {
 		// Drawn as the panels you would cut. The first panel keeps the module's
 		// own name so anything referring to the module still finds it, and owns
 		// the motion; the rest follow it.
+		// Each panel carries its own mass rather than the module's. That is what
+		// makes "which single piece of this is heavy" answerable by clicking it:
+		// the two 1350 x 540 drawer sides are 2.9 kg each and the bottom next to
+		// them is 0.7, and no palette was ever going to tell you that.
 		for i, pl := range carcassPanels(mod, floorZ) {
 			part := base
 			part.Mesh = geom.Box(pl.min, pl.max)
 			part.Note = pl.note
+			if hasMat {
+				v := math.Abs(pl.max.X-pl.min.X) * math.Abs(pl.max.Y-pl.min.Y) *
+					math.Abs(pl.max.Z-pl.min.Z) / 1e9
+				part.Kg = v * solid * mat.Density
+			} else if i > 0 {
+				// A bought carcass — a stove, a sink — has one catalogue mass and
+				// no material to divide it by. Copying the module's Kg onto all
+				// six of its panels counted a 1.5 kg stove as 9.
+				part.Kg = 0
+			}
 			if i > 0 {
 				part.Name = "module_" + mod.Name + "_" + pl.suffix
 				part.Label = mod.Name + " — " + pl.label
@@ -834,60 +940,85 @@ type carcassPanel struct {
 // is not prettiness: a solid block hides whether anything fits inside it, and
 // "where do the clothes go" is a question a block cannot answer.
 func carcassPanels(mod spec.Module, floorZ float64) []carcassPanel {
-	t := mod.Thickness
 	x0, x1 := mod.X[0], mod.X[1]
 	y0, y1 := mod.Y[0], mod.Y[1]
 	z0, z1 := floorZ+mod.ZFromFloor[0], floorZ+mod.ZFromFloor[1]
 	// Bottom and top run the full plan; sides sit between them; ends sit
 	// between the sides. Nothing overlaps, so the panel count is the cut list.
 	//
+	// Each face is cut from its own thickness, because a drawer is not one
+	// sheet: 12 mm sides to hold the runner screws, a 6 mm bottom in a groove.
+	// So the setbacks below ask each NEIGHBOUR what it is cut from rather than
+	// assuming one number for the box — get that wrong and a thin bottom leaves
+	// the sides floating 6 mm above where they actually land.
+	//
 	// An OPEN face leaves no panel, so its neighbours run out to the full
 	// extent instead of stopping short of a lid that was never there. Without
 	// this an open-topped drawer measures one panel thickness shallower than it
 	// is, which is exactly the sort of quiet error a drawing inherits.
-	off := func(open bool) float64 {
-		if open {
+	off := func(face string) float64 {
+		if mod.FaceOpen(face) {
 			return 0
 		}
-		return t
+		return mod.PanelThickness(face)
 	}
-	iz0, iz1 := z0+off(mod.FaceOpen("bottom")), z1-off(mod.FaceOpen("top"))
-	iy0, iy1 := y0+off(mod.FaceOpen("left")), y1-off(mod.FaceOpen("right"))
+	tb, tt := off("bottom"), off("top")
+	tl, tr := off("left"), off("right")
+	tf, tk := off("front"), off("rear")
+	iz0, iz1 := z0+tb, z1-tt
+	iy0, iy1 := y0+tl, y1-tr
 
 	v := func(x, y, z float64) geom.Vec3 { return geom.Vec3{X: x, Y: y, Z: z} }
 	var out []carcassPanel
-	add := func(open bool, suffix, label, note string, a, b geom.Vec3) {
-		if open {
+	add := func(face, suffix, label, note string, a, b geom.Vec3) {
+		if mod.FaceOpen(face) {
 			return
 		}
 		out = append(out, carcassPanel{suffix, label, note, a, b})
 	}
 
-	inner := fmt.Sprintf("%.0f x %.0f x %.0f internal", x1-x0-2*t, y1-y0-2*t, z1-z0-2*t)
-	add(mod.FaceOpen("bottom"), "base", "base", t2(t)+", "+inner, v(x0, y0, z0), v(x1, y1, z0+t))
-	add(mod.FaceOpen("top"), "lid", "lid", t2(t), v(x0, y0, z1-t), v(x1, y1, z1))
-	add(mod.FaceOpen("left"), "side_left", "left side", t2(t), v(x0, y0, iz0), v(x1, iy0, iz1))
-	add(mod.FaceOpen("right"), "side_right", "right side", t2(t), v(x0, iy1, iz0), v(x1, y1, iz1))
-	add(mod.FaceOpen("front"), "end_front", "front end", t2(t), v(x0, iy0, iz0), v(x0+t, iy1, iz1))
-	add(mod.FaceOpen("rear"), "end_rear", "rear end", t2(t), v(x1-t, iy0, iz0), v(x1, iy1, iz1))
+	inner := fmt.Sprintf("%.0f x %.0f x %.0f internal", x1-x0-tf-tk, y1-y0-tl-tr, z1-z0-tb-tt)
+	add("bottom", "base", "base", t2(mod.PanelThickness("bottom"))+", "+inner,
+		v(x0, y0, z0), v(x1, y1, z0+tb))
+	add("top", "lid", "lid", t2(mod.PanelThickness("top")),
+		v(x0, y0, z1-tt), v(x1, y1, z1))
+	add("left", "side_left", "left side", t2(mod.PanelThickness("left")),
+		v(x0, y0, iz0), v(x1, iy0, iz1))
+	add("right", "side_right", "right side", t2(mod.PanelThickness("right")),
+		v(x0, iy1, iz0), v(x1, y1, iz1))
+	add("front", "end_front", "front end", t2(mod.PanelThickness("front")),
+		v(x0, iy0, iz0), v(x0+tf, iy1, iz1))
+	add("rear", "end_rear", "rear end", t2(mod.PanelThickness("rear")),
+		v(x1-tk, iy0, iz0), v(x1, iy1, iz1))
 
 	if mod.Divisions > 1 {
+		td := mod.PanelThickness("divider")
 		span := map[string]spec.Range{"x": mod.X, "y": mod.Y,
 			"z": {floorZ + mod.ZFromFloor[0], floorZ + mod.ZFromFloor[1]}}[mod.DivideAxis]
-		lo, hi := span[0]+t, span[1]-t
-		bay := (hi - lo - float64(mod.Divisions-1)*t) / float64(mod.Divisions)
+		// A divider stands between the two panels facing it, so the bays are
+		// measured off those two thicknesses, not off the carcass default.
+		var loOff, hiOff float64
+		switch mod.DivideAxis {
+		case "x":
+			loOff, hiOff = tf, tk
+		case "y":
+			loOff, hiOff = tl, tr
+		case "z":
+			loOff, hiOff = tb, tt
+		}
+		lo, hi := span[0]+loOff, span[1]-hiOff
+		bay := (hi - lo - float64(mod.Divisions-1)*td) / float64(mod.Divisions)
 		note := fmt.Sprintf("%d compartments of %.0fmm along %s.", mod.Divisions, bay, mod.DivideAxis)
 		for i := 1; i < mod.Divisions; i++ {
-			at := lo + float64(i)*bay + float64(i-1)*t
-			a, b := v(x0+off(mod.FaceOpen("front")), iy0, iz0),
-				v(x1-off(mod.FaceOpen("rear")), iy1, iz1)
+			at := lo + float64(i)*bay + float64(i-1)*td
+			a, b := v(x0+tf, iy0, iz0), v(x1-tk, iy1, iz1)
 			switch mod.DivideAxis {
 			case "x":
-				a.X, b.X = at, at+t
+				a.X, b.X = at, at+td
 			case "y":
-				a.Y, b.Y = at, at+t
+				a.Y, b.Y = at, at+td
 			case "z":
-				a.Z, b.Z = at, at+t
+				a.Z, b.Z = at, at+td
 			}
 			out = append(out, carcassPanel{
 				fmt.Sprintf("divider_%d", i), fmt.Sprintf("divider %d", i), note, a, b,
@@ -898,6 +1029,40 @@ func carcassPanels(mod spec.Module, floorZ float64) []carcassPanel {
 }
 
 func t2(t float64) string { return fmt.Sprintf("%.0fmm panel", t) }
+
+// framePanels turns a wall into the studs and the rail you would cut. Same idea
+// as carcassPanels and for the same reason: a slab cannot tell you whether it
+// is a sheet of ply or five sticks and a lot of air, and this build's whole
+// argument is that those weigh very different amounts.
+func framePanels(mod spec.Module, floorZ float64) []carcassPanel {
+	depth, thick := mod.Section[0], mod.Section[1]
+	x0, x1 := mod.X[0], mod.X[1]
+	y0, y1 := mod.Y[0], mod.Y[1]
+	z0, z1 := floorZ+mod.ZFromFloor[0], floorZ+mod.ZFromFloor[1]
+	v := func(x, y, z float64) geom.Vec3 { return geom.Vec3{X: x, Y: y, Z: z} }
+
+	n := mod.Posts()
+	// The rail caps the wall; the studs run up to it, so nothing overlaps and
+	// the member count IS the cut list.
+	railZ := z1 - depth
+	var out []carcassPanel
+
+	note := fmt.Sprintf("%.0f x %.0f, %d studs at %.0f centres plus the rail.",
+		depth, thick, n, (x1-x0-depth)/float64(n-1))
+	for i := 0; i < n; i++ {
+		// Both ends flush with the wall, the rest spread evenly between them.
+		at := x0 + (x1-x0-depth)*float64(i)/float64(n-1)
+		out = append(out, carcassPanel{
+			fmt.Sprintf("stud_%d", i+1), fmt.Sprintf("stud %d", i+1), note,
+			v(at, y0, z0), v(at+depth, y1, railZ),
+		})
+	}
+	out = append(out, carcassPanel{
+		"rail", "top rail", note,
+		v(x0, y0, railZ), v(x1, y1, z1),
+	})
+	return out
+}
 
 // addRoutes places the route body at the start of the first route and resolves
 // every waypoint to absolute coordinates. The body carries a pivot so the
@@ -1087,7 +1252,9 @@ func computeMetrics(s *spec.Spec, floorZ, rearX float64) Metrics {
 	}
 
 	sd := s.Apertures.SlidingDoor
+	fixture := FixtureEnvelope(s, floorZ)
 	return Metrics{
+		FixtureSize:        fixture,
 		BuildLength:        length,
 		BuildWidthAtArches: s.Interior.WidthBetweenArch.Value,
 		BuildWidthMax:      s.Interior.WidthMax.Value,

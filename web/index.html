@@ -16,6 +16,10 @@
 </head>
 <body>
   <div id="app">
+    <!-- On a phone the sidebar is 310 of a 390 wide screen, which leaves the
+         3D view a strip. There it becomes a drawer instead, and this opens it.
+         Hidden on anything wide enough to show both at once. -->
+    <button id="btn-panel" aria-label="Panel">☰</button>
     <aside id="sidebar">
       <header>
         <h1 id="veh-title">Vito</h1>
@@ -34,6 +38,17 @@
         <div id="anim-readout" class="readout"></div>
       </section>
 
+      <!-- NOT an animation, and it used to sit in the panel above pretending to
+           be one. Picking a skeleton reloads the page with a different build
+           from the server, which threw away every motion you had open and
+           looked, correctly, like the button had done nothing. -->
+      <section id="variant-section" class="hidden">
+        <h2>Skeleton</h2>
+        <p class="sub">A different build, fetched fresh. Reloads the page.</p>
+        <div id="variant-buttons" class="views"></div>
+        <div id="variant-readout" class="readout"></div>
+      </section>
+
       <details class="panel" open>
         <summary>View</summary>
         <div class="views">
@@ -43,6 +58,12 @@
           <button data-view="rear">Rear</button>
         </div>
         <button id="btn-measure" class="wide">Measure between two points</button>
+        <label class="toggle"><input type="checkbox" id="opt-material"> Colour by material</label>
+        <div id="material-legend"></div>
+        <!-- Panels sitting flush against each other read as one lump of timber.
+             Pulling them apart is the only way to see what the skeleton is. -->
+        <label class="slider-label" for="opt-explode">Pull the build apart</label>
+        <input type="range" id="opt-explode" min="0" max="100" value="0">
         <label class="toggle"><input type="checkbox" id="opt-wire"> Wireframe</label>
         <label class="toggle"><input type="checkbox" id="opt-grid" checked> Ground grid</label>
         <label class="toggle"><input type="checkbox" id="opt-floorref" checked> Measure from floor</label>

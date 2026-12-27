@@ -48,6 +48,13 @@ func Check(s *spec.Spec) []Finding {
 		}
 		out = append(out, checkModule(s, m)...)
 	}
+	out = append(out, checkInterference(s)...)
+	out = append(out, checkSwept(s)...)
+	out = append(out, checkFixtureComesOut(s)...)
+	out = append(out, checkSupport(s)...)
+	out = append(out, checkSeatFold(s)...)
+	out = append(out, checkWeight(s)...)
+	out = append(out, checkSoloStrip(s)...)
 	rank := map[Severity]int{Blocker: 0, Warning: 1, Note: 2}
 	sort.SliceStable(out, func(i, j int) bool { return rank[out[i].Severity] < rank[out[j].Severity] })
 	return out

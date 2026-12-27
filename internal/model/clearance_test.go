@@ -242,9 +242,11 @@ func TestFindingsAreOrderedBlockersFirst(t *testing.T) {
 }
 
 func TestCleanModuleProducesNoBlockers(t *testing.T) {
+	// Standing on the floor, not hovering 320 above it. A module in mid-air used
+	// to pass everything, because nothing in a 3D model falls over.
 	fs := withModule(t, spec.Module{
 		Name: "bed_platform", X: spec.Range{2600, 4100},
-		Y: spec.Range{-600, 600}, ZFromFloor: spec.Range{320, 500},
+		Y: spec.Range{-600, 600}, ZFromFloor: spec.Range{0, 500},
 	})
 	for _, f := range fs {
 		if f.Severity == Blocker {

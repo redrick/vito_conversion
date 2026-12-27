@@ -656,16 +656,32 @@ func TestLiftMayTravelFurtherThanItsOwnThickness(t *testing.T) {
 // boxes you build and reach into. Other things slide for other reasons — a
 // folded mattress stack gets shoved 300 mm off a hatch and that is not a
 // drawer failing to open.
-func TestDrawersRunTheirFullLength(t *testing.T) {
+// Drawers used to be required to run their whole length, on the theory that
+// anything less is storage you cannot reach. The hardware market disagrees:
+// the longest full-extension pair anyone sells at a sane price is 1200 mm, so
+// a 1350 unit keeps 150 inside whatever the drawing says. What matters now is
+// that the shortfall is small enough to reach past, and that no drawer claims
+// travel its own slides could not deliver.
+func TestDrawersRunAsFarAsTheirSlidesAllow(t *testing.T) {
+	const catalogueMax = 1200.0
 	s := load(t)
 	for _, m := range s.Modules {
 		if m.Motion == nil || m.Motion.Kind != "slide" || !m.IsCarcass() {
 			continue
 		}
 		span := map[string]Range{"x": m.X, "y": m.Y, "z": m.ZFromFloor}[m.Motion.Axis]
-		if got := math.Abs(m.Motion.Amount); got < span.Len()-1 {
-			t.Errorf("%s runs %.0f of its %.0f: the last %.0fmm never leaves the carcass",
-				m.Name, got, span.Len(), span.Len()-got)
+		got := math.Abs(m.Motion.Amount)
+		if got > span.Len()+1 {
+			t.Errorf("%s runs %.0f but is only %.0f long — a drawer cannot run out further "+
+				"than itself", m.Name, got, span.Len())
+		}
+		if got > catalogueMax+1 {
+			t.Errorf("%s wants %.0fmm of travel; nobody sells a full-extension pair past %.0f "+
+				"without going industrial", m.Name, got, catalogueMax)
+		}
+		if reach := got / span.Len(); reach < 0.85 {
+			t.Errorf("%s only comes out %.0f%% of its own length — that is a bin at the back "+
+				"you will never empty", m.Name, reach*100)
 		}
 	}
 }

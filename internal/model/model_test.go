@@ -421,7 +421,7 @@ func TestModulesLandOnTheFloor(t *testing.T) {
 func TestHingedPanelLandsOnTheDeck(t *testing.T) {
 	s := loadReal(t)
 	m := Build(s)
-	panel := find(t, m, "module_bed_infill_row2")
+	panel := find(t, m, "module_bed_infill_left")
 	if panel.Motion == nil || panel.Motion.Kind != "hinge" || panel.Pivot == nil {
 		t.Fatal("the infill panel should hinge about a resolved pivot")
 	}

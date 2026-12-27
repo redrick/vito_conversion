@@ -451,6 +451,37 @@ type SeatRails struct {
 	Height     float64    `yaml:"height" json:"height"`
 }
 
+// -----------------------------------------------------------------------------
+// Materials and weight
+// -----------------------------------------------------------------------------
+
+// Materials is what the build is made of. Densities are material facts rather
+// than facts about this van, so they do not carry a per-value confidence — but
+// what you actually buy varies, and a sheet of "9 mm birch ply" can be 15%
+// either side of the book figure. Weigh a sheet before you trust a total.
+type Materials struct {
+	Note  string     `yaml:"note,omitempty" json:"note,omitempty"`
+	Items []Material `yaml:"items" json:"items"`
+}
+
+// Material is one thing you can make a part out of.
+type Material struct {
+	Name string `yaml:"name" json:"name"`
+	// Density in kg/m³.
+	Density float64 `yaml:"density" json:"density"`
+	Note    string  `yaml:"note,omitempty" json:"note,omitempty"`
+}
+
+// MaterialByName finds a material, or reports that it is not defined.
+func (s *Spec) MaterialByName(name string) (Material, bool) {
+	for _, m := range s.Materials.Items {
+		if m.Name == name {
+			return m, true
+		}
+	}
+	return Material{}, false
+}
+
 // Module is a piece of the conversion build.
 type Module struct {
 	Name       string  `yaml:"name" json:"name"`
@@ -483,14 +514,249 @@ type Module struct {
 	Divisions  int      `yaml:"divisions,omitempty" json:"divisions,omitempty"`
 	DivideAxis string   `yaml:"divide_axis,omitempty" json:"divide_axis,omitempty"`
 
+	// Panels overrides Thickness for named faces: bottom, top, left, right,
+	// front, rear, divider. Same names as Open uses.
+	//
+	// One thickness for the whole box is how a drawing gets heavy. A real drawer
+	// is not cut from one sheet: the sides carry the runner screws and want 12,
+	// the bottom sits in a groove and carries its load in bearing on four edges,
+	// so it is 6 — that is what every cabinetmaker means by the quarter-quarter-
+	// quarter rule, and it is the difference between a 1350 drawer bottom at
+	// 2.7 kg and one at 1.35 kg. Seven boxes in this van, so it is worth having.
+	Panels map[string]float64 `yaml:"panels,omitempty" json:"panels,omitempty"`
+
+	// --- type: frame --------------------------------------------------------
+	// A wall of studs and a rail, drawn as the members you would cut instead of
+	// as the box they sit in.
+	//
+	// These were boxes with a solid_fraction, and that was the source of a whole
+	// family of trouble. A post-and-rail wall drawn as its envelope is a solid
+	// slab on screen, identical to the sheet of plywood it replaces — so the
+	// skeleton looked like plywood everywhere, and switching from timber to
+	// aluminium changed nothing you could see. Worse, the mass lived in a
+	// fraction nobody could check: the alu walls carried 0.11 against a note
+	// describing 0.168 and a profile that really weighs 1.55 kg/m, and the model
+	// happily reported a skeleton 38 kg heavier than it was.
+	//
+	// Drawn as members, the volume IS the timber and there is nothing left to
+	// disagree with. SolidFraction keeps one job here and it is a real one:
+	// how much of each member is material, which is 1 for a solid stud and 0.36
+	// for a 40 x 40 T-slot extrusion.
+	//
+	//	Section is [depth, thickness] in mm — depth along X where the bending
+	//	is, thickness across Y, which is the wall's own thickness.
+	//	PostCentres is the nominal spacing; the real spacing divides the wall
+	//	into whole bays.
+	Section     [2]float64 `yaml:"section,omitempty" json:"section,omitempty"`
+	PostCentres float64    `yaml:"post_centres,omitempty" json:"post_centres,omitempty"`
+
 	// --- type: cylinder -----------------------------------------------------
 	// Inscribed in the module's box, so the box stays the honest envelope and
 	// the clearance checker needs to know nothing about round things.
 	Axis string `yaml:"axis,omitempty" json:"axis,omitempty"`
+
+	// Fixture marks a module as part of the carcass that goes in and comes out
+	// as ONE PIECE — the platform, the uprights, the bearers, the deck. The
+	// drawers come out first and are not fixtures; the crate is lifted out and
+	// is not one either. What is left has to fit through the rear doors in one
+	// go, and that is a number worth having before you glue anything.
+	Fixture bool `yaml:"fixture,omitempty" json:"fixture,omitempty"`
+
+	// Assembly names the SECTION this fixture is carried out in. Fixtures that
+	// share a name come out bolted together as one lift; a fixture with its own
+	// name unbolts and comes out on its own. Unset means the whole frame is one
+	// piece, which is the pessimistic reading and the right default.
+	//
+	// `fixture: true` answers "does it go in as one?" — an install question,
+	// asked once. This answers "does it come out as one?", which is a different
+	// question asked every two years by a man on his own in a car park with the
+	// third row of seats to put back. The frame that goes in assembled at 33 kg
+	// and 1737 mm long is the same frame nobody can lift out alone; whether it
+	// unbolts first is the entire difference, and it is a decision about joints,
+	// not about weight.
+	Assembly string `yaml:"assembly,omitempty" json:"assembly,omitempty"`
+
+	// Material names what this is made of, for weight. A part made of something
+	// is weighed from its own geometry — which is the whole reason the carcasses
+	// are drawn as panels: the model already knows the volume of every piece of
+	// ply in this van, and multiplying that by a density is not an estimate.
+	Material string `yaml:"material,omitempty" json:"material,omitempty"`
+
+	// MassKg is for anything you buy rather than build. A cooler is not a solid
+	// block of anything and never will be; it is 9 kg, and 9 kg is the truth.
+	// Set this OR material, not both.
+	//
+	// A POINTER because zero is a real answer: a stove's burner and trivets
+	// weigh nothing of their own, they are already inside the stove's 1.5 kg.
+	// "Stated as zero" and "nobody has weighed it" are different facts and the
+	// weight report treats them differently.
+	MassKg *float64 `yaml:"mass_kg,omitempty" json:"mass_kg,omitempty"`
+
+	// SolidFraction is how much of the box is actually material. A bed deck 35 mm
+	// thick is not 35 mm of ply — it is an 18 mm sheet on battens, and counting
+	// it solid put 15 kg of imaginary timber in this van. An 86 mm infill panel
+	// counted solid is worse: 18.7 kg each, for something one person is supposed
+	// to flip with one hand.
+	//
+	// 1 (or unset) means what it looks like: solid through. Use it only where the
+	// geometry deliberately draws an envelope rather than the material.
+	SolidFraction float64 `yaml:"solid_fraction,omitempty" json:"solid_fraction,omitempty"`
+
+	// PayloadKg is what you put IN it — the food in the food drawer, the water
+	// in the can. Kept apart from the part's own mass because one is fixed by
+	// what you build and the other by what you pack.
+	PayloadKg float64 `yaml:"payload_kg,omitempty" json:"payload_kg,omitempty"`
+
+	// Gear marks a thing that is drawn because it has to fit, not because it is
+	// part of the build: the crate, the cooler, the power station. It is carried,
+	// not bolted in, and lifting it out changes nothing about the van.
+	//
+	// This matters because "the build weighs X" is the number the whole project
+	// is judged on, and every commercial module quotes it without the crate and
+	// the battery inside. Counting carried gear as build made this van look 33 kg
+	// heavier than the thing it was being compared against. The gear still weighs
+	// what it weighs and still sits where it sits — it goes on the axles and into
+	// the centre of gravity exactly as before — it just is not carpentry.
+	Gear bool `yaml:"gear,omitempty" json:"gear,omitempty"`
+
+	// RemovalStage overrides which pass of the strip-out this comes off in.
+	// Leave it alone unless the rule in RemovalStageOf gets it wrong: the order
+	// is derivable from what a thing IS, and a derived order cannot drift out of
+	// step with the build the way a hand-written list would.
+	RemovalStage int `yaml:"removal_stage,omitempty" json:"removal_stage,omitempty"`
+
+	// Handle is what you open it by:
+	//
+	//	pull  — a D handle standing 20 proud of the face. The default.
+	//	flush — a recessed finger pull, taking nothing outside the face.
+	//	none  — nothing to grab.
+	//
+	// It matters because a proud handle is 20 mm of somebody else's space, and
+	// the drawers inside the galley have no somebody else's space to take.
+	Handle string `yaml:"handle,omitempty" json:"handle,omitempty"`
+}
+
+// Removal passes, in the order they happen. Emptying a van is not one action,
+// it is four, and each one is only possible because the one before it happened.
+const (
+	RemovalDrawers = 1 // off their runners, out of the back
+	RemovalBed     = 2 // mattress, deck sheets, the bearers under them
+	RemovalLoose   = 3 // the crate and whatever else just stands there
+	RemovalFrame   = 4 // platform, uprights, front locker: one piece
+	RemovalStages  = 4
+)
+
+// RemovalStageOf says which pass a module comes out in. The rules are the
+// build's own logic rather than a list to maintain:
+//
+//	a fitting leaves when the thing holding it leaves;
+//	a drawer on runners comes off first, because it can;
+//	anything sitting at bed height is the bed;
+//	the frame is last, because everything else was standing on it.
+func (s *Spec) RemovalStageOf(m Module) int {
+	if m.RemovalStage > 0 {
+		return m.RemovalStage
+	}
+	// Whatever carries it decides: a tap in a drawer leaves with the drawer.
+	for guard, cur := 0, m; guard < 8; guard++ {
+		host := cur.Parent
+		if host == "" {
+			host = cur.MovesWith
+		}
+		if host == "" {
+			break
+		}
+		next, ok := s.module(host)
+		if !ok {
+			break
+		}
+		if next.RemovalStage > 0 {
+			return next.RemovalStage
+		}
+		cur = next
+		m = next
+	}
+	if m.Fixture {
+		return RemovalFrame
+	}
+	if m.Motion != nil && m.Motion.Kind == "slide" && m.Motion.SlideOf().Mount != "none" {
+		return RemovalDrawers
+	}
+	// The bed layer is everything living on top of the carcass rather than in
+	// it — deck, bearers, infill, mattress.
+	if m.ZFromFloor[0] >= bedLayerZ {
+		return RemovalBed
+	}
+	return RemovalLoose
+}
+
+// bedLayerZ is the height above the floor at which a part stops being something
+// in the furniture and starts being something on top of it. The infill panels
+// sit lowest, on the folded bench at 534.
+const bedLayerZ = 500
+
+func (s *Spec) module(name string) (Module, bool) { return s.ModuleByName(name) }
+
+// ModuleByName finds a module by name.
+func (s *Spec) ModuleByName(name string) (Module, bool) {
+	for _, m := range s.Modules {
+		if m.Name == name {
+			return m, true
+		}
+	}
+	return Module{}, false
+}
+
+// HandleKind is the handle to draw, with the default filled in: anything that
+// slides or swings has something to pull it by unless it says otherwise.
+func (m Module) HandleKind() string {
+	if m.Handle != "" {
+		return m.Handle
+	}
+	if m.Motion == nil {
+		return "none"
+	}
+	// Something that slides on no hardware is not a drawer — it is foam being
+	// shoved along a deck, and you do not screw a handle to that.
+	if m.Motion.Kind == "slide" && m.Motion.SlideOf().Mount == "none" {
+		return "none"
+	}
+	if m.Motion.Kind == "slide" || m.Motion.Kind == "hinge" {
+		return "pull"
+	}
+	return "none"
 }
 
 // IsCarcass reports whether this module is drawn as panels rather than a solid.
 func (m Module) IsCarcass() bool { return m.Type == "carcass" }
+
+// IsFrame reports whether this module is drawn as studs and a rail.
+func (m Module) IsFrame() bool { return m.Type == "frame" }
+
+// Posts is how many studs the wall gets: whole bays at the nominal centres,
+// both ends included. A 1737 wall at 434 nominal is four bays and five studs.
+func (m Module) Posts() int {
+	if m.PostCentres <= 0 {
+		return 2
+	}
+	bays := int(math.Round(m.X.Len() / m.PostCentres))
+	if bays < 1 {
+		bays = 1
+	}
+	return bays + 1
+}
+
+// PanelFaces are every face a carcass can name, in Panels or in Open.
+var PanelFaces = []string{"bottom", "top", "left", "right", "front", "rear", "divider"}
+
+// PanelThickness is what a named face is cut from — its own figure if Panels
+// gives one, otherwise the carcass thickness.
+func (m Module) PanelThickness(face string) float64 {
+	if t, ok := m.Panels[face]; ok {
+		return t
+	}
+	return m.Thickness
+}
 
 // FaceOpen reports whether a named face is left off.
 func (m Module) FaceOpen(face string) bool {
@@ -540,6 +806,65 @@ type Motion struct {
 	// care. This is what makes "can it go back to stock" a button rather than
 	// a thing you have to remember.
 	Travel *float64 `yaml:"travel,omitempty" json:"travel,omitempty"`
+
+	// Slide is the hardware the thing actually runs on. A drawer in a drawing
+	// is a box that moves; a drawer in a van is a box bolted to two runners,
+	// and the runners take up room the box does not. Left out, the model
+	// quietly promises a fit that the ironmongery will not honour.
+	Slide *Slide `yaml:"slide,omitempty" json:"slide,omitempty"`
+}
+
+// Slide describes a pair of drawer runners.
+//
+// Mount is where they go, and it is the decision that costs you something:
+//
+//	bottom — flat under the box, in the plinth. Costs height, no width.
+//	side   — one each side of the box. Costs width, no height.
+//	none   — it slides on nothing. A foam block shoved along a deck is a
+//	         slide in the animation and has no hardware in the van.
+//
+// For a van, bottom-mount is usually the answer: width between the arches is
+// the dimension you cannot buy more of, and 20 mm of plinth is already there.
+type Slide struct {
+	Mount    string  `yaml:"mount" json:"mount"`
+	Height   float64 `yaml:"height,omitempty" json:"height,omitempty"` // bottom: total stack under the box. side: runner height.
+	Width    float64 `yaml:"width,omitempty" json:"width,omitempty"`   // bottom: runner width. side: thickness per side.
+	Inset    float64 `yaml:"inset,omitempty" json:"inset,omitempty"`   // bottom: how far in from each side face
+	Capacity float64 `yaml:"capacity_kg,omitempty" json:"capacity,omitempty"`
+	Note     string  `yaml:"note,omitempty" json:"note,omitempty"`
+}
+
+// SlideOf returns the runner spec with the defaults filled in. A drawer that
+// says nothing about its hardware still has hardware.
+func (mo Motion) SlideOf() Slide {
+	var sl Slide
+	if mo.Slide != nil {
+		sl = *mo.Slide
+	}
+	if sl.Mount == "" {
+		sl.Mount = "bottom"
+	}
+	if sl.Mount == "side" {
+		// 12.7 per side is the standard ball-bearing runner, and 45 tall is the
+		// common heavy pair.
+		if sl.Height == 0 {
+			sl.Height = 45
+		}
+		if sl.Width == 0 {
+			sl.Width = 12.7
+		}
+		return sl
+	}
+	if sl.Height == 0 {
+		sl.Height = 20
+	}
+	if sl.Width == 0 {
+		sl.Width = 45
+	}
+	if sl.Inset == 0 {
+		sl.Inset = 60
+	}
+	return sl
 }
 
 // -----------------------------------------------------------------------------
@@ -618,6 +943,8 @@ type Spec struct {
 	Windows     Windows     `yaml:"windows" json:"windows"`
 	Seating     Seating     `yaml:"seating" json:"seating"`
 	SeatRails   SeatRails   `yaml:"seat_rails" json:"seat_rails"`
+	Materials   Materials   `yaml:"materials" json:"materials"`
+	Variants    Variants    `yaml:"variants" json:"variants"`
 	Modules     []Module    `yaml:"modules" json:"modules"`
 	Routes      Routes      `yaml:"routes" json:"routes"`
 
@@ -625,7 +952,17 @@ type Spec struct {
 }
 
 // Load reads and validates a spec file.
-func Load(path string) (*Spec, error) {
+func Load(path string) (*Spec, error) { return LoadVariant(path, "") }
+
+// LoadVariant reads the spec and swaps in one of the alternative skeletons
+// before anything is validated or drawn. An empty name takes the spec's own
+// `variants.active`.
+//
+// The point of doing it here rather than with three copies of the file: the
+// layout, the clearances and the fittings are the SAME build in every variant.
+// Only what holds it up changes, and a decision that big deserves to be a
+// swap you can make in one word rather than a fork you have to keep in step.
+func LoadVariant(path, name string) (*Spec, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read spec: %w", err)
@@ -635,10 +972,92 @@ func Load(path string) (*Spec, error) {
 		return nil, fmt.Errorf("parse spec %s: %w", path, err)
 	}
 	s.SourcePath = path
+	if err := s.applyVariant(name); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
 	if err := s.Validate(); err != nil {
 		return nil, fmt.Errorf("invalid spec %s: %w", path, err)
 	}
 	return &s, nil
+}
+
+// -----------------------------------------------------------------------------
+// Variants — the same build on a different skeleton
+// -----------------------------------------------------------------------------
+
+// Variants holds the alternative ways of holding this build up. What goes IN
+// the van does not change between them: the drawers, the galley, the bed and
+// every clearance are common. What changes is the frame, which is where the
+// weight and the workshop time actually go.
+type Variants struct {
+	Active string    `yaml:"active" json:"active"`
+	Note   string    `yaml:"note,omitempty" json:"note,omitempty"`
+	Items  []Variant `yaml:"items" json:"items"`
+}
+
+// Variant is one skeleton: a set of modules to remove and a set to add.
+type Variant struct {
+	Name  string `yaml:"name" json:"name"`
+	Label string `yaml:"label" json:"label"`
+	Note  string `yaml:"note,omitempty" json:"note,omitempty"`
+	// Drop names modules from the base spec that this variant replaces.
+	Drop    []string `yaml:"drop,omitempty" json:"drop,omitempty"`
+	Modules []Module `yaml:"modules,omitempty" json:"modules,omitempty"`
+}
+
+// VariantNames lists what is on offer, for a CLI flag or a menu.
+func (s *Spec) VariantNames() []string {
+	out := make([]string, 0, len(s.Variants.Items))
+	for _, v := range s.Variants.Items {
+		out = append(out, v.Name)
+	}
+	return out
+}
+
+// ActiveVariant returns the variant in force, if any.
+func (s *Spec) ActiveVariant() (Variant, bool) {
+	for _, v := range s.Variants.Items {
+		if v.Name == s.Variants.Active {
+			return v, true
+		}
+	}
+	return Variant{}, false
+}
+
+func (s *Spec) applyVariant(name string) error {
+	if name != "" {
+		s.Variants.Active = name
+	}
+	if s.Variants.Active == "" || len(s.Variants.Items) == 0 {
+		return nil
+	}
+	v, ok := s.ActiveVariant()
+	if !ok {
+		return fmt.Errorf("no variant %q (have %v)", s.Variants.Active, s.VariantNames())
+	}
+	drop := map[string]bool{}
+	for _, d := range v.Drop {
+		drop[d] = true
+	}
+	kept := make([]Module, 0, len(s.Modules)+len(v.Modules))
+	for _, m := range s.Modules {
+		if drop[m.Name] {
+			delete(drop, m.Name)
+			continue
+		}
+		kept = append(kept, m)
+	}
+	if len(drop) > 0 {
+		missing := make([]string, 0, len(drop))
+		for d := range drop {
+			missing = append(missing, d)
+		}
+		sort.Strings(missing)
+		return fmt.Errorf("variant %q drops modules that do not exist: %v — the base spec has "+
+			"moved on without it", v.Name, missing)
+	}
+	s.Modules = append(kept, v.Modules...)
+	return nil
 }
 
 // dims walks every Dim in the spec, tagging each with its dotted path.
@@ -975,12 +1394,16 @@ func (s *Spec) validateModules() error {
 			if err := validateCarcass(m); err != nil {
 				return err
 			}
+		case "frame":
+			if err := validateFrame(m); err != nil {
+				return err
+			}
 		case "cylinder":
 			if err := validateCylinder(m); err != nil {
 				return err
 			}
 		default:
-			return fmt.Errorf("modules[%d] %q: unknown type %q (want box, carcass or cylinder)",
+			return fmt.Errorf("modules[%d] %q: unknown type %q (want box, carcass, frame or cylinder)",
 				i, m.Name, m.Type)
 		}
 		if err := m.Motion.validate("modules[" + m.Name + "].motion"); err != nil {
@@ -1028,27 +1451,77 @@ func (s *Spec) validateModules() error {
 		if host == "" {
 			continue
 		}
-		carrier, ok := byName[host]
-		if !ok {
-			return fmt.Errorf("modules[%s]: %q does not exist", m.Name, host)
-		}
-		if carrier.Parent != "" || carrier.MovesWith != "" {
-			return fmt.Errorf("modules[%s]: %q is itself carried by something — one level only",
-				m.Name, host)
-		}
-		// The two motions compose. Translations add; a hinge is fine too,
-		// because its pivot is carried along with everything else. What does
-		// not compose is a rotation inside a rotation.
-		if m.Motion != nil && carrier.Motion != nil && carrier.Motion.Kind == "hinge" {
-			return fmt.Errorf("modules[%s]: %q hinges, so nothing carried by it can move "+
-				"independently", m.Name, host)
+		// Walk the whole carrying chain. Translations add, however many of them
+		// there are — a tap stowed in a drawer in a slide-out galley is three
+		// deep and perfectly well defined. What does not compose is a rotation
+		// inside a rotation, so nothing that moves may be carried by a hinge at
+		// any level. The depth limit is a guard against a chain nobody can hold
+		// in their head, and the seen set against a ring of parts each claiming
+		// to be inside the next.
+		seen := map[string]bool{m.Name: true}
+		for depth := 0; host != ""; depth++ {
+			if depth >= maxCarryDepth {
+				return fmt.Errorf("modules[%s]: carried through more than %d levels — "+
+					"flatten it, nobody can follow that", m.Name, maxCarryDepth)
+			}
+			carrier, ok := byName[host]
+			if !ok {
+				return fmt.Errorf("modules[%s]: %q does not exist", m.Name, host)
+			}
+			if seen[host] {
+				return fmt.Errorf("modules[%s]: %q is carried by something that is carried by "+
+					"%s — a loop, and nothing in it has a position", m.Name, host, m.Name)
+			}
+			seen[host] = true
+			if carrier.Parent != "" && carrier.MovesWith != "" {
+				return fmt.Errorf("modules[%s]: pick one of parent and moves_with — parent "+
+					"already means it moves with", carrier.Name)
+			}
+			if m.Motion != nil && carrier.Motion != nil && carrier.Motion.Kind == "hinge" {
+				return fmt.Errorf("modules[%s]: %q hinges, so nothing carried by it can move "+
+					"independently", m.Name, carrier.Name)
+			}
+			host = carrier.Parent
+			if host == "" {
+				host = carrier.MovesWith
+			}
 		}
 	}
 	return nil
 }
 
+// maxCarryDepth bounds how deep parent/moves_with chains may go. Three is a
+// tap, in a drawer, in a slide-out unit — which is a real thing in this van.
+const maxCarryDepth = 4
+
 var carcassFaces = map[string]bool{
 	"top": true, "bottom": true, "front": true, "rear": true, "left": true, "right": true,
+}
+
+func validateFrame(m Module) error {
+	p := "modules[" + m.Name + "]"
+	if m.Section[0] <= 0 || m.Section[1] <= 0 {
+		return fmt.Errorf("%s: a frame needs section: [depth, thickness] — that is what makes it "+
+			"studs and not a slab", p)
+	}
+	if m.PostCentres <= 0 {
+		return fmt.Errorf("%s: a frame needs post_centres", p)
+	}
+	// The wall is as thick as its members. If the envelope says otherwise, one
+	// of the two numbers is wrong and the drawing would hide which.
+	if math.Abs(m.Y.Len()-m.Section[1]) > 0.5 {
+		return fmt.Errorf("%s: the wall is %.0f thick but its section is %.0f — a frame is exactly "+
+			"as thick as the members in it", p, m.Y.Len(), m.Section[1])
+	}
+	if m.Section[0] >= m.X.Len() {
+		return fmt.Errorf("%s: a %.0f deep member does not fit in a %.0f wall",
+			p, m.Section[0], m.X.Len())
+	}
+	if m.Section[0] >= m.ZFromFloor.Len() {
+		return fmt.Errorf("%s: a %.0f deep rail does not fit in a %.0f tall wall",
+			p, m.Section[0], m.ZFromFloor.Len())
+	}
+	return nil
 }
 
 func validateCarcass(m Module) error {
@@ -1059,6 +1532,19 @@ func validateCarcass(m Module) error {
 	for _, f := range m.Open {
 		if !carcassFaces[f] {
 			return fmt.Errorf("%s: %q is not a face (want top, bottom, front, rear, left or right)", p, f)
+		}
+	}
+	// A misspelt face in `panels:` would fall through to the carcass thickness
+	// and weigh silently wrong, which is the failure this whole file exists to
+	// prevent. Name it or lose it.
+	for f, t := range m.Panels {
+		if !carcassFaces[f] && f != "divider" {
+			return fmt.Errorf("%s: panels[%q] is not a face (want top, bottom, front, rear, "+
+				"left, right or divider)", p, f)
+		}
+		if t <= 0 {
+			return fmt.Errorf("%s: panels[%q] is %g — a panel you do not want is an `open:` face, "+
+				"not a zero thickness", p, f, t)
 		}
 	}
 	if m.Divisions < 0 {
