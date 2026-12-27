@@ -79,6 +79,10 @@ type Part struct {
 	// mentioned its materials.
 	Material string  `json:"material,omitempty"`
 	Kg       float64 `json:"kg,omitempty"`
+
+	// Module is the module this piece belongs to, and Look what that module is.
+	Module string `json:"module,omitempty"`
+	Look   string `json:"look,omitempty"`
 }
 
 // Route is one animated path for the route body, resolved to absolute
@@ -92,6 +96,7 @@ type Route struct {
 	Notes     []string        `json:"notes,omitempty"`
 	Requires  []spec.Requires `json:"requires,omitempty"`
 	Gates     []spec.Gate     `json:"gates,omitempty"`
+	Hide      []string        `json:"hide,omitempty"` // parts taken out of the van for this route
 	LengthMM  float64         `json:"length_mm"`
 	Clearance float64         `json:"clearance"`
 
@@ -630,6 +635,46 @@ func foldMotion(st spec.Seat, floorZ float64) (*[3]float64, *spec.Motion) {
 	}
 }
 
+// tipMotion is the right-hand seat going forward as one piece, about its front
+// feet, once its backrest is folded.
+func tipMotion(s *spec.Spec, floorZ float64) (*[3]float64, *spec.Motion) {
+	st := s.Seating.Row2
+	pivot := [3]float64{st.XFront.Value, 0, floorZ}
+	rest := 0.0
+	mo := &spec.Motion{
+		Kind: "hinge", Axis: "y", Amount: -st.Split.TipDeg, Travel: &rest,
+		Label:    "Right seat - tip forward",
+		Requires: []spec.Requires{{Part: spec.RightBackrest, At: 0}},
+		Note:     st.Split.Note,
+	}
+	// The bed's foot end lies on this seat, so it has to be out of the way.
+	for _, m := range s.Modules {
+		if m.Motion != nil && m.Motion.Travel != nil && m.Motion.Kind == "hinge" &&
+			m.X[0] < st.XRear.Value && m.X[1] > st.XFront.Value && m.Y[1] > st.Split.Y &&
+			m.ZFromFloor[0] >= st.FoldedTopAboveFloor()-1 {
+			mo.Requires = append(mo.Requires, spec.Requires{Part: "module_" + m.Name, At: *m.Motion.Travel})
+		}
+	}
+	return &pivot, mo
+}
+
+// turnMotion is a front seat going round on its plate to face the back. The
+// front of the seat goes past the door and the tall backrest through the middle
+// of the van, which is the only way round that has room for both.
+func turnMotion(st spec.Seat, floorZ, yCentre float64, label string) (*[3]float64, *spec.Motion) {
+	pivot := [3]float64{st.SwivelX(), yCentre, floorZ}
+	rest, amount := 0.0, 180.0
+	if yCentre > 0 {
+		amount = -180
+	}
+	return &pivot, &spec.Motion{
+		Kind: "hinge", Axis: "z", Amount: amount, Travel: &rest,
+		Label: "Turn the" + label + " seat round",
+		Note: fmt.Sprintf("Slide the seat back %.0f mm, open the front door and turn it. Only when parked. "+
+			"The front of the cushion swings out past the door.", st.Swivel.SlideBack),
+	}
+}
+
 func backrestNote(st spec.Seat) string {
 	if st.Folded {
 		return fmt.Sprintf("FOLDED FLAT — %.0fmm thick, lying on the cushion, top %.0fmm above the floor. "+
@@ -660,6 +705,9 @@ func (m *Model) addSeating(s *spec.Spec, floorZ float64) {
 		if st.IsBench() {
 			hw := st.HalfWidth()
 			slots = []slot{{"", "", -hw, hw}}
+			if sp := st.Split; sp != nil && st.Keep {
+				slots = []slot{{"", " (left and centre)", -hw, sp.Y}, {"_right", " right seat", sp.Y, hw}}
+			}
 		} else {
 			names := []string{"driver", "passenger"}
 			hw := st.HalfWidth()
@@ -676,6 +724,18 @@ func (m *Model) addSeating(s *spec.Spec, floorZ float64) {
 
 		for _, sl := range slots {
 			cushion, backrest := seatMeshes(*st, floorZ, sl.yLo, sl.yHi)
+			pivot, motion := foldMotion(*st, floorZ)
+			var tipPivot *[3]float64
+			var tip *spec.Motion
+			follows := ""
+			if sl.suffix == "_right" && st.Folded {
+				tipPivot, tip = tipMotion(s, floorZ)
+				follows = spec.RightSeat
+			}
+			if st.Swivel != nil && st.Keep {
+				tipPivot, tip = turnMotion(*st, floorZ, (sl.yLo+sl.yHi)/2, sl.label)
+				follows = "seat_" + r.Key + sl.suffix + "_cushion"
+			}
 			m.add(Part{
 				Name:    "seat_" + r.Key + sl.suffix + "_cushion",
 				Label:   rowLabel + sl.label + " — cushion",
@@ -684,12 +744,14 @@ func (m *Model) addSeating(s *spec.Spec, floorZ float64) {
 				Opacity: opacity,
 				Visible: st.Keep,
 				Mesh:    cushion,
+				Pivot:   tipPivot,
+				Motion:  tip,
 				Note: fmt.Sprintf("Cushion top %.0fmm above the floor, %.0fmm deep.",
 					st.CushionTopAboveFloor.Value, st.CushionDepth()),
 			})
-			pivot, motion := foldMotion(*st, floorZ)
 			m.add(Part{
 				Name:    "seat_" + r.Key + sl.suffix + "_backrest",
+				Follows: follows,
 				Label:   rowLabel + sl.label + " — backrest",
 				Group:   GroupSeating,
 				Colour:  colour,
@@ -847,6 +909,8 @@ func (m *Model) addModules(s *spec.Spec, floorZ float64) {
 			Axis:     mod.Axis,
 			Removal:  s.RemovalStageOf(mod),
 			Material: material,
+			Module:   mod.Name,
+			Look:     mod.Look,
 		}
 		mat, hasMat := s.MaterialByName(mod.Material)
 		solid := solidFractionOf(mod)
@@ -1104,7 +1168,10 @@ func (m *Model) addRoutes(s *spec.Spec, floorZ float64) {
 		}
 		for _, req := range it.Requires {
 			route.Requires = append(route.Requires,
-				spec.Requires{Part: "module_" + req.Part, At: req.At})
+				spec.Requires{Part: spec.PartName(req.Part), At: req.At})
+		}
+		if it.SeatRemoved {
+			route.Hide = []string{spec.RightSeat, spec.RightBackrest}
 		}
 		prev := geom.Vec3{}
 		for i, w := range it.Waypoints {

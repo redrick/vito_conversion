@@ -19,16 +19,16 @@ func TestGearIsWeighedButIsNotPartOfTheBuild(t *testing.T) {
 	if w.GearKg <= 0 {
 		t.Fatalf("nothing is marked gear; the split cannot be doing anything")
 	}
-	if math.Abs(w.TotalKg-(w.BuildKg+w.GearKg+w.PayloadKg)) > 1e-6 {
-		t.Errorf("total %.3f is not build %.3f + gear %.3f + payload %.3f",
-			w.TotalKg, w.BuildKg, w.GearKg, w.PayloadKg)
+	if math.Abs(w.TotalKg-(w.BuildKg+w.GearKg+w.PayloadKg+w.VanKg)) > 1e-6 {
+		t.Errorf("total %.3f is not build %.3f + gear %.3f + payload %.3f + van %.3f",
+			w.TotalKg, w.BuildKg, w.GearKg, w.PayloadKg, w.VanKg)
 	}
 
 	var gearSum, buildSum float64
 	for _, p := range w.Parts {
 		if p.Gear {
 			gearSum += p.Kg
-		} else {
+		} else if !p.Van {
 			buildSum += p.Kg
 		}
 	}

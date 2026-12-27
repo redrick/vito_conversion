@@ -1,0 +1,513 @@
+label: Cheapest - lift-out kitchen
+note: >
+  Only the big drawer and the clothes drawer have runners. Clothes go in packing cubes. The kitchen is two loose boxes on a board: pull the board out over two battens, drop the leg, slide the boxes onto it.
+variant: lumber
+# Kept exactly as they are in the original design.
+keep: [dog_crate, cooler, cooler_lid, jackery,       frame_post_wall_left, frame_post_wall_right, frame_bearer_left, frame_bearer_right]
+modules:
+  # --- FLOOR -----------------------------------------------------------------
+  - name: platform_left_front
+    type: box
+    material: ply_poplar
+    fixture: true
+    assembly: floor panel, left front
+    x: [2420, 3330]
+    y: [-635, 0]
+    z_from_floor: [13, 25]
+    colour: "#6b5a43"
+    note: 12 mm ply let into bearers at 400 centres, bolted to the seat rails. 12 instead of 18 because nothing heavy lands between the bearers.
+  - name: platform_left_rear
+    type: box
+    material: ply_poplar
+    fixture: true
+    assembly: floor panel, left rear
+    x: [3330, 4157]
+    y: [-635, 0]
+    z_from_floor: [13, 25]
+    colour: "#6b5a43"
+  - name: platform_rear_right
+    type: box
+    material: ply_poplar
+    fixture: true
+    assembly: floor panel, right
+    x: [3330, 4157]
+    y: [0, 635]
+    z_from_floor: [13, 25]
+    colour: "#6b5a43"
+    note: Under the big drawer. Screw its runners into the bearers, not into the 12 mm sheet.
+  - name: platform_bearers_left_front
+    type: box
+    material: spruce
+    fixture: true
+    assembly: floor panel, left front
+    solid_fraction: 0.285   # 3 bearers 45 x 25 across, the deck let into them
+    x: [2420, 3330]
+    y: [-635, 0]
+    z_from_floor: [0, 13]
+    colour: "#a98a52"
+  - name: platform_bearers_left_rear
+    type: box
+    material: spruce
+    fixture: true
+    assembly: floor panel, left rear
+    solid_fraction: 0.314
+    x: [3330, 4157]
+    y: [-635, 0]
+    z_from_floor: [0, 13]
+    colour: "#a98a52"
+  - name: platform_bearers_right
+    type: box
+    material: spruce
+    fixture: true
+    assembly: floor panel, right
+    solid_fraction: 0.314
+    x: [3330, 4157]
+    y: [0, 635]
+    z_from_floor: [0, 13]
+    colour: "#a98a52"
+  - name: platform_rail_right
+    type: box
+    material: spruce
+    fixture: true
+    assembly: floor panel, right
+    x: [2420, 3330]
+    y: [612, 635]
+    z_from_floor: [0, 25]
+    colour: "#a98a52"
+    note: A batten past the dog crate, carrying the foot of the right-hand wall.
+
+  # --- WALLS -----------------------------------------------------------------
+  - name: frame_post_centre
+    type: frame
+    section: [45, 20]
+    post_centres: 434
+    fixture: true
+    assembly: frame_post_centre
+    material: spruce
+    x: [2420, 4157]
+    y: [-20, 0]
+    z_from_floor: [25, 585]
+    colour: "#a98a52"
+    note: Runs right up to the bed, so the slats rest on it in the middle and can be plain spruce.
+
+  # --- BACKUP BED ------------------------------------------------------------
+  # You sleep in the roof tent. This is for the night nobody wants to climb up.
+  - name: bed_deck
+    type: box
+    look: slats
+    material: spruce
+    solid_fraction: 0.28   # 13 slats 45 x 20 plus two edge rails
+    x: [2820, 4157]
+    y: [-710, 710]
+    z_from_floor: [585, 620]
+    colour: "#c8a165"
+    note: Thirteen plain spruce battens on a webbing strap, so the deck rolls up. The centre wall halves the span. Sleep on it; do not kneel on one slat.
+  - name: bed_hatch
+    type: box
+    material: ply_poplar
+    stock_mm: 12
+    solid_fraction: 0.39
+    x: [2420, 2820]
+    y: [-710, 0]
+    z_from_floor: [585, 620]
+    colour: "#b8955f"
+    motion:
+      kind: hinge
+      axis: y
+      amount: 100
+      pivot_edge: rear-top
+      label: Bed hatch
+      requires:
+        - { part: mattress_foot, at: 1 }
+        - { part: mattress_head, at: 1 }
+        - { part: mattress_mid, at: 1 }
+    note: Lifts over the two storage boxes.
+  - name: bed_deck_front_right
+    type: box
+    material: ply_poplar
+    stock_mm: 12
+    solid_fraction: 0.39
+    x: [2420, 2820]
+    y: [0, 710]
+    z_from_floor: [585, 620]
+    colour: "#c8a165"
+    note: Solid lid over the dog crate.
+  - name: bed_infill_left
+    type: box
+    material: ply_poplar
+    stock_mm: 9
+    solid_fraction: 0.17
+    x: [1740, 2420]
+    y: [-710, 0]
+    z_from_floor: [534, 620]
+    colour: "#d9b988"
+    motion:
+      kind: hinge
+      axis: y
+      amount: 180
+      pivot_edge: rear-top
+      travel: 1
+      label: Bed foot panel (left)
+      requires:
+        - { part: mattress_foot, at: 1 }
+        - { part: mattress_head, at: 1 }
+        - { part: mattress_mid, at: 1 }
+    note: 9 mm ply on a light frame, lying on the folded seat. Flips back onto the deck for driving.
+  - name: bed_infill_right
+    type: box
+    material: ply_poplar
+    stock_mm: 9
+    solid_fraction: 0.17
+    x: [1740, 2420]
+    y: [0, 710]
+    z_from_floor: [534, 620]
+    colour: "#e0c79b"
+    motion:
+      kind: hinge
+      axis: y
+      amount: 180
+      pivot_edge: rear-top
+      travel: 1
+      label: Bed foot panel (right)
+      requires:
+        - { part: mattress_foot, at: 1 }
+        - { part: mattress_head, at: 1 }
+        - { part: mattress_mid, at: 1 }
+    note: Lies on the seat the dog's way out depends on, so it flips back before that seat can tip.
+  - name: mattress_mid
+    type: box
+    look: mattress
+    mass_kg: 2
+    price: 1518      # the whole three-part mattress, 200 x 140 x 8, Kaufland, seen 2026-12-27
+    x: [2823, 3490]
+    y: [-700, 700]
+    z_from_floor: [620, 700]
+    colour: "#b8b0c4"
+    motion:
+      kind: slide
+      axis: x
+      amount: 290
+      travel: 1
+      label: Mattress - push the stack back
+      slide: { mount: none }
+      requires:
+        - { part: mattress_foot, at: 1 }
+        - { part: mattress_head, at: 1 }
+    note: A bought three-part folding mattress, 200 x 140 x 8 cm. The bed under it is still 2417 long, so there is a shelf at your feet.
+  - name: mattress_foot
+    type: box
+    look: mattress
+    mass_kg: 2
+    price: 0
+    moves_with: mattress_mid
+    x: [2157, 2823]
+    y: [-700, 700]
+    z_from_floor: [620, 700]
+    colour: "#b8b0c4"
+    motion:
+      kind: hinge
+      axis: y
+      amount: 180
+      pivot_edge: rear-top
+      travel: 1
+      label: Mattress - fold the foot
+  - name: mattress_head
+    type: box
+    look: mattress
+    mass_kg: 2
+    price: 0
+    moves_with: mattress_mid
+    x: [3490, 4157]
+    y: [-700, 700]
+    z_from_floor: [620, 700]
+    colour: "#b8b0c4"
+    motion:
+      kind: hinge
+      axis: y
+      amount: -180
+      pivot_edge: front-top
+      pivot_offset: [0, 0, 40]
+      travel: 1
+      label: Mattress - fold the head
+
+  # --- STORAGE ---------------------------------------------------------------
+  - name: storage_box_low
+    type: box
+    look: plastic_box
+    mass_kg: 1.8
+    price: 200
+    price_basis: guess
+    payload_kg: 15
+    x: [2422, 2812]
+    y: [-600, -30]
+    z_from_floor: [25, 305]
+    colour: "#8fb7c9"
+    note: A 45 litre plastic box, 57 x 39 x 28 cm. The heavy one - tools, spares, recovery gear. Strap it to the seat rails.
+  - name: storage_box_high
+    type: box
+    look: plastic_box
+    mass_kg: 1.8
+    price: 200
+    price_basis: guess
+    payload_kg: 10
+    x: [2422, 2812]
+    y: [-600, -30]
+    z_from_floor: [305, 583]
+    colour: "#a9c9b0"
+    note: The same box again. Levelling blocks, ropes, the awning's pegs.
+  # THE MIDDLE IS A DRAWER FOR PACKING CUBES. It is exactly as long as its runners
+  # travel, so every bay comes out from under the bed and is filled from above.
+  - name: clothes_drawer
+    type: carcass
+    material: ply_poplar
+    payload_kg: 18
+    handle: flush
+    thickness: 9
+    panels: { bottom: 6 }
+    open: [top]
+    divisions: 3
+    divide_axis: x
+    x: [2957, 4157]
+    y: [-220, -20]
+    z_from_floor: [45, 585]
+    colour: "#6f9e63"
+    motion:
+      kind: slide
+      axis: x
+      amount: 1200
+      label: Clothes drawer
+    note: Three bays, each 388 x 182 x 534 inside, filled from the top with the drawer pulled out. Four medium packing cubes a bay. Buy runners that lock shut.
+  - name: clothes_cubes_rear
+    type: box
+    look: packing_cubes
+    mass_kg: 0
+    parent: clothes_drawer
+    x: [3782, 4132]
+    y: [-210, -30]
+    z_from_floor: [51, 551]
+    colour: "#d9a441"
+    note: Four packing cubes standing on edge, two deep and two high. Drawn at 35 x 25 x 9 cm each, an assumed size.
+  - name: clothes_cubes_middle
+    type: box
+    look: packing_cubes
+    mass_kg: 0
+    parent: clothes_drawer
+    x: [3385, 3735]
+    y: [-210, -30]
+    z_from_floor: [51, 551]
+    colour: "#d9a441"
+    note: Four packing cubes standing on edge, two deep and two high. Drawn at 35 x 25 x 9 cm each, an assumed size.
+  - name: clothes_cubes_front
+    type: box
+    look: packing_cubes
+    mass_kg: 0
+    parent: clothes_drawer
+    x: [2987, 3337]
+    y: [-210, -30]
+    z_from_floor: [51, 551]
+    colour: "#d9a441"
+    note: Four packing cubes standing on edge, two deep and two high. Drawn at 35 x 25 x 9 cm each, an assumed size.
+  - name: bulk_drawer
+    type: carcass
+    material: ply_poplar
+    payload_kg: 35
+    handle: flush
+    thickness: 12
+    panels: { left: 9, right: 9, front: 9, rear: 9 }
+    open: [top]
+    divisions: 1
+    x: [3330, 4157]
+    y: [0, 612]
+    z_from_floor: [45, 585]
+    colour: "#b9772f"
+    motion:
+      kind: slide
+      axis: x
+      amount: 800
+      label: Big drawer
+    note: The one big drawer, out of the tailgate. Folding chairs, boots, the awning. The dog has nothing to do with it.
+
+  # --- KITCHEN ---------------------------------------------------------------
+  - name: kitchen_glides
+    type: box
+    material: spruce
+    solid_fraction: 0.24   # two battens 45 x 20
+    x: [2957, 4157]
+    y: [-555, -245]
+    z_from_floor: [25, 45]
+    colour: "#a98a52"
+    note: Two waxed battens instead of runners.
+  - name: kitchen_tray
+    type: box
+    material: ply_poplar
+    x: [2957, 4157]
+    y: [-610, -240]
+    z_from_floor: [45, 57]
+    colour: "#8f7a55"
+    handle: none
+    motion:
+      kind: slide
+      axis: x
+      amount: 1100
+      label: Kitchen - pull out by hand
+      slide: { mount: none }
+    note: A loose board. Nothing holds it at the inner end but the last 10 cm still in the van, so the leg goes down first.
+
+  - name: kitchen_leg
+    type: box
+    material: aluminium
+    price: 0         # in the fixings
+    moves_with: kitchen_tray
+    x: [3590, 4145]
+    y: [-600, -560]
+    z_from_floor: [25, 45]
+    colour: "#6b7076"
+    motion:
+      kind: hinge
+      axis: y
+      amount: -90
+      pivot_edge: rear-bottom
+      travel: 0
+      label: Kitchen leg down
+      requires:
+        - { part: kitchen_tray, at: 1 }
+    note: Put it down before you load the worktop, not after.
+
+  # TWO BOXES, NOT ONE UNIT. One held everything and weighed 24 kg empty, which
+  # one person cannot carry at that length. Each of these lifts off by itself.
+  # No drawers and no doors inside: the side you stand at is simply open.
+  - name: kitchen_box_stove
+    type: carcass
+    material: ply_poplar
+    moves_with: kitchen_tray
+    thickness: 9
+    open: [top, right]
+    divisions: 1
+    x: [3557, 4157]
+    y: [-610, -240]
+    z_from_floor: [57, 585]
+    colour: "#4c7a99"
+    note: Cooking half. Stove on top, pans underneath. Lifts off by itself.
+  - name: kitchen_shelf_stove
+    type: box
+    material: ply_poplar
+    parent: kitchen_box_stove
+    x: [3566, 4148]
+    y: [-601, -240]
+    z_from_floor: [446, 455]
+    colour: "#d8c39a"
+  - name: kitchen_worktop_stove
+    type: box
+    material: ply_poplar
+    parent: kitchen_box_stove
+    x: [3566, 3770]
+    y: [-601, -240]
+    z_from_floor: [573, 585]
+    colour: "#d8c39a"
+    note: Half of the chopping surface. The other half is on the box next to it - 42 cm together.
+  - name: kitchen_stove
+    type: carcass
+    look: stove
+    mass_kg: 1.5
+    price: 799   # Decathlon, seen 2026-12-27
+    price_url: https://www.decathlon.cz/p/kempingovy-varic-s-jednim-horakem-campingaz-bistro-plus/_/R-p-X8746353
+    parent: kitchen_box_stove
+    thickness: 18
+    open: [top]
+    x: [3775, 4145]
+    y: [-575, -285]
+    z_from_floor: [455, 585]
+    colour: "#5b6068"
+    note: Campingaz Bistro Plus. Check the size on the box before cutting anything.
+  - name: kitchen_pans
+    type: box
+    look: pans
+    mass_kg: 0
+    payload_kg: 6
+    parent: kitchen_box_stove
+    x: [3600, 4100]
+    y: [-580, -270]
+    z_from_floor: [66, 330]
+    colour: "#8d949c"
+    note: Pans, kettle, plates, spare gas.
+  - name: kitchen_box_sink
+    type: carcass
+    material: ply_poplar
+    moves_with: kitchen_tray
+    thickness: 9
+    open: [top, right]
+    divisions: 1
+    x: [2957, 3557]
+    y: [-610, -240]
+    z_from_floor: [57, 585]
+    colour: "#5d8aa8"
+    note: Washing half. Sink, water, food. Take the water can out first and it lifts off by itself.
+  - name: kitchen_worktop_sink
+    type: box
+    material: ply_poplar
+    parent: kitchen_box_sink
+    x: [3358, 3548]
+    y: [-601, -240]
+    z_from_floor: [573, 585]
+    colour: "#d8c39a"
+  - name: kitchen_sink
+    type: carcass
+    look: basin
+    mass_kg: 0.9
+    price: 799   # Decathlon, seen 2026-12-27
+    price_url: https://www.decathlon.cz/p/kempingovy-drez-compact-10-l-nadoba-na-odpadni-vodu/350044/m8829976
+    parent: kitchen_box_sink
+    thickness: 20
+    open: [top]
+    x: [2966, 3356]
+    y: [-575, -265]
+    z_from_floor: [385, 585]
+    colour: "#3f6b7a"
+    note: Quechua folding sink, 10 litres. It is also the waste water container.
+  - name: kitchen_jerrycan
+    type: box
+    look: jerrycan
+    mass_kg: 0.45
+    price: 409   # Vango 10 l, from 409 on Heureka, seen 2026-12-27
+    price_url: https://kanystry.heureka.cz/vango-jerrycan-kanystr-10-l/
+    payload_kg: 10
+    parent: kitchen_box_sink
+    x: [2970, 3290]
+    y: [-600, -380]
+    z_from_floor: [66, 346]
+    colour: "#c8ced6"
+    note: 10 litres of drinking water under the sink.
+  - name: kitchen_food
+    type: box
+    look: food
+    mass_kg: 0.6
+    price: 100
+    price_basis: guess
+    payload_kg: 12
+    parent: kitchen_box_sink
+    x: [3297, 3545]
+    y: [-600, -340]
+    z_from_floor: [66, 380]
+    colour: "#7fae95"
+    note: A plastic crate for food, about 20 litres. It stops below the sink.
+  - name: kitchen_faucet
+    type: box
+    look: faucet
+    mass_kg: 0.36
+    price: 950   # stand-in: Camp4 rechargeable pump shower; no tap with a magnet found
+    price_basis: guess
+    price_url: https://www.reslshop.cz/kempinkova-sprcha-s-elektrickym-bateriovym-cerpadlem/
+    parent: kitchen_box_sink
+    x: [3362, 3516]
+    y: [-329, -261]
+    z_from_floor: [66, 236]
+    colour: "#d8dce2"
+    motion:
+      kind: lift
+      axis: z
+      amount: 519
+      travel: 0
+      label: Tap - stand it on the top
+      requires:
+        - { part: kitchen_tray, at: 1 }
+    note: Rechargeable tap with its pump inside. It has to come off the top before the kitchen goes back in - there is no gap under the bed.

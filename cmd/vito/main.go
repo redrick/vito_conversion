@@ -1,6 +1,7 @@
 // Command vito builds, inspects and exports the Vito conversion model.
 //
-//	vito serve                 run the planning viewer
+//	vito                       open the planner in the browser
+//	vito serve                 the same without opening the browser
 //	vito export                write .dae / .obj / .stl
 //	vito info                  print the numbers you plan against
 //	vito calibrate             print the tape-measure checklist
@@ -8,25 +9,36 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"flag"
 	"fmt"
+	iofs "io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
+	"vito"
 	"vito/internal/export"
 	"vito/internal/model"
+	"vito/internal/server"
 	"vito/internal/spec"
+	"vito/internal/store"
 )
 
 const defaultSpec = "spec/vito_w447_l2_tourer_4x4.yaml"
 
 func main() {
+	// Started by a double click there are no arguments, and what the person
+	// wants is the planner.
 	if len(os.Args) < 2 {
-		usage()
-		os.Exit(2)
+		if err := cmdServe([]string{"-open"}); err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(1)
+		}
+		return
 	}
 	var err error
 	switch os.Args[1] {
@@ -44,6 +56,10 @@ func main() {
 		err = cmdWeight(os.Args[2:])
 	case "strip":
 		err = cmdStrip(os.Args[2:])
+	case "cost":
+		err = cmdCost(os.Args[2:])
+	case "layouts":
+		err = cmdLayouts(os.Args[2:])
 	case "-h", "--help", "help":
 		usage()
 		return
@@ -61,41 +77,96 @@ func main() {
 func usage() {
 	fmt.Fprint(os.Stderr, `vito — Mercedes Vito W447 conversion planner
 
-  vito serve      [-spec F] [-addr :8080] [-web web]   planning viewer in the browser
-  vito export     [-spec F] [-out export] [-formats dae,obj,stl] [-solid-only]
-  vito info       [-spec F]                            key dimensions and clearances
-  vito check      [-spec F]                            validate modules against the van
-  vito weight     [-spec F]                            what it weighs and where it sits
-  vito strip      [-spec F]                            the STK strip-out, lift by lift, alone
-  vito calibrate  [-spec F]                            what to go and measure
+  vito                              open the planner in the browser
+  vito serve      [-addr 127.0.0.1:8080] [-open] [-web DIR] [-data DIR]
+  vito layouts                      every layout side by side: weight, cost, problems
+  vito check                        validate modules against the van
+  vito weight                       what it weighs and where it sits
+  vito cost                         the shopping list, priced
+  vito strip                        the STK strip-out, lift by lift, alone
+  vito info                         key dimensions and clearances
+  vito export     [-out export] [-formats dae,obj,stl] [-solid-only]
+  vito calibrate                    what to go and measure
+
+Every command takes -spec FILE, and those about a build take -layout NAME
+(light, cheapest, or one you saved; empty is the original design).
 
 All dimensions are millimetres. Coordinates: X rearward from the front axle,
 Y right of centreline, Z up from ground level.
 `)
 }
 
-// variantFlag adds -variant to a command. The skeleton is a real decision and
-// every command that prints numbers should be able to answer it.
-func variantFlag(fs *flag.FlagSet) *string {
-	return fs.String("variant", "", "which skeleton: leave empty for the spec's own `variants.active`")
+// pick is which build a command is about.
+type pick struct{ variant, layout *string }
+
+func pickFlags(fs *flag.FlagSet) pick {
+	return pick{
+		variant: fs.String("variant", "", "which skeleton: leave empty for the spec's own `variants.active`"),
+		layout:  fs.String("layout", "", "which layout: empty for the original design"),
+	}
 }
 
-func loadSpec(path string) (*spec.Spec, error) { return spec.LoadVariant(path, "") }
+func (p pick) load(specPath string) (*spec.Spec, error) {
+	return openStore(specPath, "").Load(*p.layout, *p.variant)
+}
 
-func loadVariant(path, variant string) (*spec.Spec, error) { return spec.LoadVariant(path, variant) }
+func loadSpec(path string) (*spec.Spec, error) { return openStore(path, "").Load("", "") }
+
+// assets is the source folder when the program is run inside it, so an edited
+// file shows up without rebuilding, and the copy inside the program otherwise.
+func assets() iofs.FS {
+	if _, err := os.Stat(defaultSpec); err == nil {
+		return os.DirFS(".")
+	}
+	return vito.Assets
+}
+
+// openStore finds the van. The default spec path means "the shipped one",
+// wherever that turns out to be.
+func openStore(specPath, dataDir string) *store.Store {
+	if specPath == defaultSpec {
+		specPath = ""
+	}
+	if dataDir == "" {
+		dataDir = store.DefaultUserDir()
+	}
+	return &store.Store{SpecPath: specPath, Assets: assets(), UserDir: dataDir}
+}
 
 func cmdServe(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	specPath := fs.String("spec", defaultSpec, "path to the vehicle spec YAML")
 	addr := fs.String("addr", "127.0.0.1:8080", "listen address")
-	webDir := fs.String("web", "web", "directory holding the viewer assets")
+	webDir := fs.String("web", "", "directory holding the viewer assets, instead of the built-in ones")
+	dataDir := fs.String("data", "", "where your own layouts are saved (default ~/VitoPlanner)")
+	open := fs.Bool("open", false, "open the browser")
 	_ = fs.Parse(args)
 
+	st := openStore(*specPath, *dataDir)
 	// Fail fast on a broken spec rather than showing an error page on first load.
-	if _, err := loadSpec(*specPath); err != nil {
+	if _, err := st.Load("", ""); err != nil {
 		return err
 	}
-	return serve(*addr, *specPath, *webDir)
+	var web iofs.FS
+	if *webDir != "" {
+		web = os.DirFS(*webDir)
+	} else {
+		var err error
+		if web, err = iofs.Sub(assets(), "web"); err != nil {
+			return err
+		}
+	}
+	c := server.Config{Addr: *addr, Web: web, Store: st}
+	if *open {
+		c.Ready = openBrowser
+	}
+	err := server.Serve(c)
+	if *open && errors.Is(err, syscall.EADDRINUSE) {
+		// Something else has the usual port. Any free one will do.
+		c.Addr = "127.0.0.1:0"
+		err = server.Serve(c)
+	}
+	return err
 }
 
 func cmdExport(args []string) error {
@@ -104,9 +175,10 @@ func cmdExport(args []string) error {
 	outDir := fs.String("out", "export", "output directory")
 	formats := fs.String("formats", "dae,obj,stl", "comma-separated: dae, obj, stl")
 	solidOnly := fs.Bool("solid-only", false, "STL: export only opaque parts (skip envelopes and ghosts)")
+	which := pickFlags(fs)
 	_ = fs.Parse(args)
 
-	s, err := loadSpec(*specPath)
+	s, err := which.load(*specPath)
 	if err != nil {
 		return err
 	}
@@ -116,6 +188,9 @@ func cmdExport(args []string) error {
 	}
 
 	base := strings.TrimSuffix(filepath.Base(*specPath), filepath.Ext(*specPath))
+	if s.LayoutName != "" {
+		base += "_" + s.LayoutName
+	}
 	stamp := time.Now().UTC().Format(time.RFC3339)
 	want := map[string]bool{}
 	for _, fmtName := range strings.Split(*formats, ",") {
@@ -202,10 +277,10 @@ func writeFile(path string, fn func(*os.File) error) error {
 func cmdInfo(args []string) error {
 	fs := flag.NewFlagSet("info", flag.ExitOnError)
 	specPath := fs.String("spec", defaultSpec, "path to the vehicle spec YAML")
-	variant := variantFlag(fs)
+	which := pickFlags(fs)
 	_ = fs.Parse(args)
 
-	s, err := loadVariant(*specPath, *variant)
+	s, err := which.load(*specPath)
 	if err != nil {
 		return err
 	}
@@ -299,10 +374,10 @@ func printConfidence(s *spec.Spec, total int) {
 func cmdStrip(args []string) error {
 	fs := flag.NewFlagSet("strip", flag.ExitOnError)
 	specPath := fs.String("spec", defaultSpec, "path to the vehicle spec YAML")
-	variant := variantFlag(fs)
+	which := pickFlags(fs)
 	_ = fs.Parse(args)
 
-	s, err := loadVariant(*specPath, *variant)
+	s, err := which.load(*specPath)
 	if err != nil {
 		return err
 	}
@@ -344,10 +419,10 @@ func cmdStrip(args []string) error {
 func cmdWeight(args []string) error {
 	fs := flag.NewFlagSet("weight", flag.ExitOnError)
 	specPath := fs.String("spec", defaultSpec, "path to the vehicle spec YAML")
-	variant := variantFlag(fs)
+	which := pickFlags(fs)
 	_ = fs.Parse(args)
 
-	s, err := loadVariant(*specPath, *variant)
+	s, err := which.load(*specPath)
 	if err != nil {
 		return err
 	}
@@ -360,6 +435,8 @@ func cmdWeight(args []string) error {
 		"crate, cooler, power station — lift them out and the van is unchanged")
 	fmt.Printf("  %-26s %8.0f kg  %s\n", "what you pack in it", w.PayloadKg,
 		"water, food, clothes, tools")
+	fmt.Printf("  %-26s %8.0f kg  %s\n", "changes to the van", w.VanKg,
+		"roof tent and bars, and turning plates under the front seats")
 	fmt.Printf("  %-26s %8.0f kg\n", "total", w.TotalKg)
 
 	fmt.Println("\nBY MATERIAL")
@@ -398,7 +475,7 @@ func cmdWeight(args []string) error {
 
 	fmt.Println("\nWHERE THE WEIGHT ACTUALLY IS")
 	byGroup := w.ByGroup()
-	for _, g := range []string{"boxes", "bed", "skeleton", "bought and loose", "gear"} {
+	for _, g := range []string{"boxes", "bed", "skeleton", "bought and loose", "gear", "the van itself"} {
 		if byGroup[g] == 0 {
 			continue
 		}
@@ -446,10 +523,10 @@ func cmdWeight(args []string) error {
 func cmdCheck(args []string) error {
 	fs := flag.NewFlagSet("check", flag.ExitOnError)
 	specPath := fs.String("spec", defaultSpec, "path to the vehicle spec YAML")
-	variant := variantFlag(fs)
+	which := pickFlags(fs)
 	_ = fs.Parse(args)
 
-	s, err := loadVariant(*specPath, *variant)
+	s, err := which.load(*specPath)
 	if err != nil {
 		return err
 	}

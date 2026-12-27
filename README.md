@@ -6,8 +6,47 @@ Scoped for a **reversible** conversion: row 1 and row 2 stay, row 3 comes out, t
 build lives in the 1627 mm behind the row 2 bench and bolts to the factory seat
 rails rather than new holes in the floor.
 
+## Just use it
+
 ```
+make app
+bin/vito-planner
+```
+
+One file, no internet needed. It opens in the browser. Copy it anywhere.
+
+- **Look at it**: Driving, Seats turned, Cooking, Clothes, Roof tent, Van bed, Dog out, or through the
+  eyes of the driver, a child or the dog.
+- **Change**: click a part, drag it, hold Shift to lift it, pull a
+  coloured dot to resize it, or type exact numbers. Red means it does not fit.
+  Weight and price follow along. Undo works.
+- **Save** under a name of your own. Your layouts are plain files in
+  `~/VitoPlanner`. The built-in ones cannot be overwritten.
+- **Compare** puts every layout side by side.
+
+| Layout | Build | Building materials | Everything else | Heaviest lift |
+|---|---|---|---|---|
+| Original design | 127 kg | 22 726 Kč | 119 992 Kč, without its mattresses | 24.4 kg, too heavy for one person |
+| Light, slide-out kitchen | 95 kg | 15 453 Kč | 122 010 Kč | 12.2 kg |
+| Cheapest, lift-out kitchen | 89 kg | 12 929 Kč | 122 010 Kč | 12.2 kg |
+
+Building materials are sheets, battens, runners and fixings: what you need to start. Everything else
+(roof tent and bars, power station, turning plates, cooler, kitchen things, crate) can be bought one at
+a time. Delivery and tools are in neither. What has no price yet is named.
+
+### On the web
+
+`make site` builds the whole planner into `docs/` as plain files, for GitHub Pages
+(branch `master`, folder `/docs`). There is no server behind it: the same Go code
+runs inside the browser. Layouts saved there stay in that one browser. Run
+`make site` again before committing a change, or the page keeps the old version.
+
+## For working on it
+
+```
+make site       # the web page, into docs/
 make serve      # planning viewer at http://127.0.0.1:8080
+make layouts    # weight, cost and problems of every layout
 make info       # the numbers you plan against
 make check      # validate your modules against the van
 make calibrate  # what to go and measure before cutting
@@ -18,7 +57,8 @@ make test       # Go + Ruby tests
 ## How it fits together
 
 ```
-spec/vito_w447_l2_tourer_4x4.yaml   <- single source of truth, all dimensions
+spec/vito_w447_l2_tourer_4x4.yaml   <- the van, the original design, the prices
+layouts/*.yaml                      <- other builds in the same van
         |
         |-- Go   : geometry kernel, clearance checker, exporters, viewer server
         |-- Ruby : native SketchUp builder (sketchup/vito_builder.rb)
@@ -27,6 +67,11 @@ spec/vito_w447_l2_tourer_4x4.yaml   <- single source of truth, all dimensions
 
 One spec file drives everything. Change a number there and the viewer, the
 clearance checks, the exports and the SketchUp build all follow.
+
+A **layout** replaces the furniture and nothing else: `keep` names modules carried
+over from the original design, `modules` are its own. Every command takes
+`-layout light`. The SketchUp builder reads the spec only, so it draws the
+original design, and draws row 2 as one bench.
 
 ## Coordinate system
 
@@ -61,7 +106,7 @@ Every dimension carries a `confidence`:
 - **derived** — arithmetic from other values.
 - **estimated** — my best guess. **Not measured, not published.**
 
-Currently **1 measured, 11 published, 6 derived, 32 estimated**.
+Currently **1 measured, 11 published, 6 derived, 35 estimated**.
 
 `make calibrate` prints the tape-measure checklist grouped so you can work
 through the van in one pass. Three measurements fix most of it:
@@ -139,23 +184,21 @@ Blockers exit non-zero, so this drops straight into a pre-commit hook or CI.
 
 `make serve`, then <http://127.0.0.1:8080>.
 
-The sidebar leads with **Animate**; everything below it is a collapsible panel
-and remembers whether you left it open.
+The layout, its weight and price, and whether everything fits are always on top.
+Below are three tabs:
 
-- **Section tool** — cut on X, Y or Z with the slider. Cutting on X reads out the
-  true interior width at the floor, the widest point, the height and the arch
-  height *at that station*. This is the tool for deciding what is what exactly.
-- **Measure** — click two points anywhere on the geometry for distance and ΔX/ΔY/ΔZ.
-- **Click any part** for its exact bounding box in vehicle coordinates.
-- **Clearance findings** colour-coded in the sidebar, live.
-- Toggle any part. The removed row 3 bench is a ghost — switch it on for the
-  "back to stock" test.
-- Iso / Side / Top / Rear presets.
-- **Animate** — Travel ⇄ Sleep, every drawer in and out, and the dog walking
-  either of its two routes out of the van. See below.
-- Every estimated dimension is listed, so the uncertainty stays visible while you plan.
+- **Look**: the scenes, the view through somebody's eyes, and a button for each
+  thing that opens. *Night* and *Solid walls* change how it is drawn.
+- **Change**: the editor. Moving, resizing, adding and saving.
+- **Build**: click a part for its size, measure between two points, hide the van,
+  pull the furniture apart, what to measure in the van first, and the shopping list.
 
-The spec is re-read on every request. Edit the YAML, hit **Reload spec**, see the
+The full list of warnings, every estimate, the strip-out and the material
+weights are in the commands: `vito check`, `calibrate`, `strip`, `weight`.
+`?look=technical` in the address draws the plain model and `?variant=alu`
+another skeleton.
+
+The spec is re-read on every request. Edit the YAML, reload the page, see the
 change. Broken YAML shows the error in the browser, not the terminal.
 
 ## Adding build modules
@@ -216,7 +259,8 @@ compartments with it instead of leaving them hanging in mid-air. A fitting
 **may** carry a motion of its own, which composes with its parent's — that is
 how a drawer inside a slide-out kitchen ends up in the right place. Translations
 add and a hinge is carried along with its own pivot, so a door inside a sliding
-unit works; what does not compose is a rotation inside a rotation.
+unit works, and so does a hinge on a hinge: the right-hand seat's backrest folds
+on a seat that then tips forward.
 
 `moves_with:` is the weaker relationship: it travels with the named module but
 makes no claim to be inside it. A tap standing *on* the worktop moves with the
@@ -241,7 +285,7 @@ out of that: the folded height is thickness × cos(rake) above the cushion (534,
 not 540), and the rearmost point moves forward by the lean **plus** the
 thickness — 312 mm of build length the upright `x_rear` was hiding. Nothing is
 stored twice, so the folded pose and the upright pose cannot contradict each
-other, and the viewer's Travel/Sleep animation lands exactly on the upright
+other, and the viewer's animation lands exactly on the upright
 geometry rather than approximately on it.
 
 `make check` stops calling a bed platform a blocker and starts telling you which
@@ -265,9 +309,11 @@ starts behind that face is clear even though the boxes overlap.
 ## Animation
 
 Static geometry cannot tell you whether a drawer clears the door, or whether the
-dog can get out. The viewer's **Animate** panel moves the real parts.
+dog can get out. The viewer moves the real parts.
 
-Give a module a `motion` and it gets a button:
+Give a module a `motion` and it moves. One that opens on its own gets a button
+under **Look**; one inside something else, or with a `travel` value, is moved by
+the scenes:
 
 ```yaml
 motion:
@@ -303,9 +349,9 @@ The bed infill panel is `rear-top` + 180°, which flips it face-down onto the
 deck. The water cupboard door is `front-right` + 100°. A test swings every
 vertical hinge and fails if it ends up back inside the thing it closes.
 
-The modelled pose is always the rest state, so *Reset* is unambiguous and what
-you measure is what `make check` checked. Any part with a `travel` value joins
-the **Travel ⇄ Sleep** animation, which plays in the physical order: loose panels
+The modelled pose is always the rest state, so what you measure is what
+`make check` checked. Any part with a `travel` value joins
+the switch between **Driving** and **Van bed**, which plays in the physical order: loose panels
 out before the seat comes up, back in after it goes down.
 
 ## Routes
@@ -316,16 +362,27 @@ dog-sized solid walking the route can:
 ```yaml
 routes:
   confidence: estimated
-  body: { name: dog, label: Dog, length: 700, width: 300, height: 500 }
+  body: { name: dog, label: Dog, length: 700, width: 300, height: 420 }
   items:
     - name: dog_side
-      label: Dog out of the sliding door
-      requires:
-        - { part: bed_infill_row2, at: 1 }   # played first — the dependency
+      label: Dog out of the side door, right seat tipped
+      from: dog_crate                          # starts inside it
+      requires:                                # played first — the dependency
+        - { part: seat_row2_right_backrest, at: 0 }
+        - { part: seat_row2_right_cushion, at: 1 }
       waypoints:
-        - { x: 3702, y: 315, z_from_floor: 0, note: In the crate. }
-        - { x: 1950, y: 1900, z_from_floor: -535, note: Clear of the van. }
+        - { x: 2875, y: 307, z_from_floor: 0, note: In the crate. }
+        - { x: 2212, y: 2100, z_from_floor: -535, note: Clear of the van. }
 ```
+
+`make check` walks it: a solid as wide and as tall as the dog goes along the whole
+path, and anything it touches is a blocker. The solid is as long as it is wide,
+because a dog bends round a corner and a 700 mm box does not. The second route is
+the same walk with the right-hand seat left at home (`seat_removed: true`).
+
+**The way out depends on the right-hand row 2 seat tipping forward as one piece.**
+Folding its backrest is not enough: folded, it is still a block 534 mm tall.
+Mercedes has such a seat (EASY-ENTRY). Whether this van has it is not confirmed.
 
 `z_from_floor` may be negative: the ground is 535 below the floor, and getting
 down there is most of the question. Each route reports its length and its
@@ -340,12 +397,12 @@ also lists its `gates`:
 ```yaml
 gates:
   - { name: crate front entrance, width: 465, height: 430 }
-  - { name: rear door aperture, width: 1300, height: 1258 }
+  - { name: gap beside the middle seat, width: 307, height: 580 }
 ```
 
-That is the number that mattered here: the dog crate is 580 tall but its front
-door is only **430**, so the crate's own opening — not the box, and not the
-585 mm under the deck — is what limits the dog.
+Those are the numbers that matter here. The crate is 580 tall but its front door
+only **430**, 10 mm more than the dog. Beside the middle seat a 300 mm wide dog
+has 7 mm to spare. Both come from estimates.
 
 ## Exports
 
@@ -399,14 +456,16 @@ measured/published/derived/estimated counts, so the two paths cannot drift.
 ## Layout
 
 ```
-spec/                the vehicle spec — the only place dimensions live
-cmd/vito/            CLI: serve, export, info, check, calibrate
+spec/                the van, the original design, prices
+layouts/             the built-in layouts
+cmd/vito/            CLI: planner, layouts, cost, weight, strip, check, info, export
 internal/spec/       loading, validation, confidence, section/arch queries
 internal/geom/       mesh kernel: sweeps, lofts, cylinders, winding correction
-internal/model/      spec -> named parts + metrics + clearance checking
+internal/model/      spec -> named parts + clearance checking, weight, cost
+internal/store/      finding, saving and listing layouts
 internal/export/     COLLADA, OBJ/MTL, STL writers
-internal/server/     viewer host
-web/                 three.js viewer (three.js vendored, works offline)
+internal/server/     viewer host and the editor's API
+web/                 three.js viewer: app.js, looks.js, scenes.js, edit.js
 sketchup/            native SketchUp builder in Ruby
 ```
 
@@ -422,4 +481,7 @@ sketchup/            native SketchUp builder in Ruby
   L2 Tourers have a second sliding door — only the right one is modelled.
 - No rear door swing arcs yet, so nothing tells you how much room you need behind
   the van to open up.
-- Modules are boxes. No shelves, no carcass thickness, no cut list.
+- No cut list yet.
+- The roof tent and its four bars are only drawings; their weight counts as van weight. Where the
+  bars sit (`roof_bars` in the spec) is scaled off a fitting sheet, so measure the roof points.
+- People, pots and pillows are for looking at. Nothing is checked against them.

@@ -267,6 +267,32 @@ func (p *poser) applyRequires(m spec.Module, t map[string]float64, depth int) {
 	}
 }
 
+// room is the upright block of space a part's pieces take up between them.
+type room struct{ min, max [3]float64 }
+
+func roomOf(pieces []piece) room {
+	r := room{}
+	for a := range r.min {
+		r.min[a], r.max[a] = math.Inf(1), math.Inf(-1)
+	}
+	for i := range pieces {
+		lo, hi := pieces[i].obb.Bounds()
+		for a, v := range [3][2]float64{{lo.X, hi.X}, {lo.Y, hi.Y}, {lo.Z, hi.Z}} {
+			r.min[a], r.max[a] = math.Min(r.min[a], v[0]), math.Max(r.max[a], v[1])
+		}
+	}
+	return r
+}
+
+func (r *room) apart(o *room) bool {
+	for a := range r.min {
+		if r.max[a] <= o.min[a] || o.max[a] <= r.min[a] {
+			return true
+		}
+	}
+	return false
+}
+
 // deepest is the worst overlap between any piece of one part and any piece of
 // another, and which pieces those were. A pair of panelled units clash where
 // their timber meets, not where their bounding blocks do.
@@ -310,19 +336,26 @@ func checkInterference(s *spec.Spec) []Finding {
 	// is one problem, not six.
 	worst := map[string]*clash{}
 	solids := make([][]piece, len(mods))
+	rooms := make([]room, len(mods))
 
 	for _, st := range states {
 		for i, m := range mods {
 			solids[i] = p.pieces(m, st.t)
+			rooms[i] = roomOf(solids[i])
 		}
 		for i := 0; i < len(mods); i++ {
 			for j := i + 1; j < len(mods); j++ {
-				a, b := mods[i], mods[j]
-				if p.carries(a, b) || p.carries(b, a) {
+				// Most parts are nowhere near each other, and that is quick to
+				// see. This runs on every step of a drag.
+				if rooms[i].apart(&rooms[j]) {
 					continue
 				}
 				d, whatA, whatB := deepest(solids[i], solids[j])
 				if d <= clashTol {
+					continue
+				}
+				a, b := mods[i], mods[j]
+				if p.carries(a, b) || p.carries(b, a) {
 					continue
 				}
 				key := a.Name + "\x00" + b.Name

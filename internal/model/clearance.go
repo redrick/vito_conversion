@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 
 	"vito/internal/spec"
@@ -53,10 +54,44 @@ func Check(s *spec.Spec) []Finding {
 	out = append(out, checkFixtureComesOut(s)...)
 	out = append(out, checkSupport(s)...)
 	out = append(out, checkSeatFold(s)...)
+	out = append(out, checkRoutes(s)...)
+	out = append(out, checkChildLegs(s)...)
+	out = append(out, checkSwivel(s)...)
 	out = append(out, checkWeight(s)...)
 	out = append(out, checkSoloStrip(s)...)
 	rank := map[Severity]int{Blocker: 0, Warning: 1, Note: 2}
 	sort.SliceStable(out, func(i, j int) bool { return rank[out[i].Severity] < rank[out[j].Severity] })
+	return out
+}
+
+// checkChildLegs reports anything standing on the floor in front of a place with
+// child seat anchors. That is where the child's legs go, and where the support
+// leg of many ISOFIX seats has to reach the floor.
+func checkChildLegs(s *spec.Spec) []Finding {
+	st := &s.Seating.Row2
+	if !st.Keep || st.Isofix == nil {
+		return nil
+	}
+	legs := spec.Range{s.Seating.Row1.XRear.Value, st.XFront.Value}
+	var out []Finding
+	for _, m := range s.Modules {
+		if m.Parent != "" || !m.X.Overlaps(legs, 1) || m.ZFromFloor[0] >= st.CushionTopAboveFloor.Value {
+			continue
+		}
+		for _, place := range st.Isofix.Places {
+			y := st.PlaceY(place)
+			if !m.Y.Overlaps(y, 1) {
+				continue
+			}
+			over := math.Min(m.Y[1], y[1]) - math.Max(m.Y[0], y[0])
+			out = append(out, Finding{
+				Severity: Warning, Module: m.Name, Against: "child in the " + place + " seat", Overlap: over,
+				Message: fmt.Sprintf("takes %.0fmm of the floor in front of the %s seat of row 2. "+
+					"A child sits there: their legs need the room, and so does the support leg "+
+					"of the child seat if it has one.", over, place),
+			})
+		}
+	}
 	return out
 }
 
@@ -267,12 +302,15 @@ func checkModule(s *spec.Spec, m spec.Module) []Finding {
 		if !m.X.Overlaps(spec.Range{st.OccupiedFrontX(), st.OccupiedRearX()}, 1) {
 			continue
 		}
+		// Separate seats have a gap between them, and the gap is not a seat.
 		hw := st.HalfWidth()
-		yr := spec.Range{-hw, hw}
-		if !st.IsBench() && len(st.YCentres.Values) > 0 {
-			yr = spec.Range{st.YCentres.Values[0] - hw, st.YCentres.Values[len(st.YCentres.Values)-1] + hw}
+		centres := st.YCentres.Values
+		if st.IsBench() {
+			centres = []float64{0}
 		}
-		if !m.Y.Overlaps(yr, 1) {
+		if !slices.ContainsFunc(centres, func(yc float64) bool {
+			return m.Y.Overlaps(spec.Range{yc - hw, yc + hw}, 1)
+		}) {
 			continue
 		}
 		top := st.OccupiedTopAboveFloor()

@@ -294,7 +294,7 @@ class VitoBuilderTest < Minitest::Test
     assert_equal 1, counts['measured']
     assert_equal 11, counts['published']
     assert_equal 6, counts['derived']
-    assert_equal 35, counts['estimated']
+    assert_equal 39, counts['estimated']
   end
 
   def test_every_dim_node_has_a_confidence

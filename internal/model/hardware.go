@@ -234,6 +234,7 @@ func (m *Model) addHardware(s *spec.Spec, floorZ float64) {
 				Removal:  stage,
 				Material: material,
 				Kg:       kg,
+				Module:   mod.Name,
 			})
 		}
 	}

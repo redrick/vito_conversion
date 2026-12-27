@@ -206,6 +206,9 @@ func checkSupport(s *spec.Spec) []Finding {
 				"Either drop it onto what is under it, or draw the packers and bearers that "+
 				"are really holding it up.", bestGap, bestWhat, f*100)
 		}
+		if bestWhat == "" {
+			bestGap = 0 // nothing below to measure to
+		}
 		out = append(out, Finding{
 			Severity: sev, Module: m.Name, Against: "gravity",
 			Overlap: bestGap, Message: msg,

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 
@@ -130,6 +131,98 @@ type Exterior struct {
 	TrackRear        Dim       `yaml:"track_rear" json:"track_rear"`
 	Shape            BodyShape `yaml:"shape" json:"shape"`
 	Wheels           Wheels    `yaml:"wheels" json:"wheels"`
+}
+
+// RoofBars are the crossbars on the factory fixing points in the roof channels.
+type RoofBars struct {
+	FirstX    Dim     `yaml:"first_x" json:"first_x"`       // front point, behind the front axle
+	Length    float64 `yaml:"length" json:"length"`         // of one bar, across the van
+	Gaps      []Dim   `yaml:"gaps" json:"gaps"`             // from each bar to the next one back
+	HalfWidth float64 `yaml:"half_width" json:"half_width"` // centreline to the fixing points
+	MassKg    float64 `yaml:"mass_kg" json:"mass_kg"`       // the whole set
+	Name      string  `yaml:"name" json:"name"`
+	URL       string  `yaml:"url,omitempty" json:"url,omitempty"`
+	Price     float64 `yaml:"price" json:"price"`
+	Basis     string  `yaml:"basis" json:"basis"`
+	// Limits is what the roof may carry on the road, by how many bars share it.
+	Limits map[int]float64 `yaml:"limits" json:"limits"`
+	Note   string          `yaml:"note,omitempty" json:"note,omitempty"`
+}
+
+// X is where each bar sits, front to back.
+func (b *RoofBars) X() []float64 {
+	if b == nil {
+		return nil
+	}
+	out := []float64{b.FirstX.Value}
+	for _, g := range b.Gaps {
+		out = append(out, out[len(out)-1]+g.Value)
+	}
+	return out
+}
+
+// Under counts the bars that carry something lying from x0 to x1.
+func (b *RoofBars) Under(x0, x1 float64) int {
+	n := 0
+	for _, x := range b.X() {
+		if x >= x0 && x <= x1 {
+			n++
+		}
+	}
+	return n
+}
+
+func (b *RoofBars) validate() error {
+	if b == nil {
+		return nil
+	}
+	for i, g := range b.Gaps {
+		if g.Value <= 0 {
+			return fmt.Errorf("roof_bars.gaps[%d]: must be above zero", i)
+		}
+	}
+	if b.HalfWidth <= 0 || b.Length < 2*b.HalfWidth || b.MassKg < 0 || b.Price < 0 {
+		return fmt.Errorf("roof_bars: length has to reach past both feet, and mass_kg and price cannot be negative")
+	}
+	return nil
+}
+
+// RoofTent is the tent on the roof bars. It is bought, sits on the van rather
+// than in it, and is the same whatever layout is inside.
+type RoofTent struct {
+	Name       string     `yaml:"name" json:"name"`
+	URL        string     `yaml:"url,omitempty" json:"url,omitempty"`
+	XFront     float64    `yaml:"x_front" json:"x_front"`
+	Side       string     `yaml:"side" json:"side"`     // the side it folds out over
+	Closed     [3]float64 `yaml:"closed" json:"closed"` // length, width, height
+	Open       [3]float64 `yaml:"open" json:"open"`
+	Bed        [3]float64 `yaml:"bed" json:"bed"` // along the van, across it, thickness
+	BarsHeight float64    `yaml:"bars_height" json:"bars_height"`
+	MassKg     float64    `yaml:"mass_kg" json:"mass_kg"`
+	Price      float64    `yaml:"price" json:"price"`
+	Basis      string     `yaml:"basis" json:"basis"`
+	Checked    string     `yaml:"checked,omitempty" json:"checked,omitempty"`
+	// Needs is what has to be bought with it and has no price yet.
+	Needs []string `yaml:"needs,omitempty" json:"needs,omitempty"`
+	Note  string   `yaml:"note,omitempty" json:"note,omitempty"`
+}
+
+func (t *RoofTent) validate() error {
+	if t == nil {
+		return nil
+	}
+	if t.Side != "left" && t.Side != "right" {
+		return fmt.Errorf("roof_tent.side: %q must be left or right", t.Side)
+	}
+	for i := range t.Closed {
+		if t.Closed[i] <= 0 || t.Open[i] <= 0 || t.Bed[i] <= 0 {
+			return fmt.Errorf("roof_tent: closed, open and bed need three sizes above zero")
+		}
+	}
+	if t.MassKg < 0 || t.Price < 0 || t.BarsHeight < 0 {
+		return fmt.Errorf("roof_tent: mass, price and bars_height cannot be negative")
+	}
+	return nil
 }
 
 // -----------------------------------------------------------------------------
@@ -298,12 +391,89 @@ type Seat struct {
 	// point of a fold-flat bench: it is what you build a bed over.
 	Folded bool `yaml:"folded,omitempty" json:"folded"`
 
+	// Split divides a bench into a fixed left part and a right-hand seat that
+	// folds and tips on its own. Nil means one solid bench.
+	Split *SeatSplit `yaml:"split,omitempty" json:"split,omitempty"`
+
+	// Swivel is a turning plate bought for each seat of this row. It changes the
+	// van, not the build, so it is priced and weighed but never laid out.
+	Swivel *Swivel `yaml:"swivel,omitempty" json:"swivel,omitempty"`
+
+	// Isofix says which places on a bench can carry a child seat. Nil means
+	// nobody has said, not that there are none.
+	Isofix *Isofix `yaml:"isofix,omitempty" json:"isofix,omitempty"`
+
 	// Bench rows use Width; row 1 uses SeatWidth with YCentres.
 	Width     Dim      `yaml:"width" json:"width"`
 	SeatWidth Dim      `yaml:"seat_width" json:"seat_width"`
 	YCentres  YCentres `yaml:"y_centres" json:"y_centres"`
 
 	Note string `yaml:"note,omitempty" json:"note,omitempty"`
+}
+
+// SeatSplit is the right-hand section of a bench that moves by itself.
+//
+// Folding its backrest is not enough to let anything past: a folded seat is
+// still a block as tall as the cushion plus the backrest. What opens a way
+// through is the whole section tipping forward about its front feet, which is
+// what Mercedes calls EASY-ENTRY.
+type SeatSplit struct {
+	Confidence Confidence `yaml:"confidence" json:"confidence"`
+	// Y is where the bench divides. The movable seat runs from here to the
+	// right-hand end.
+	Y float64 `yaml:"y" json:"y"`
+	// TipDeg is how far forward the folded section tips.
+	TipDeg float64 `yaml:"tip_deg" json:"tip_deg"`
+	Note   string  `yaml:"note,omitempty" json:"note,omitempty"`
+}
+
+// Extra is something small that has to be bought along with a bigger thing.
+type Extra struct {
+	What  string  `yaml:"what" json:"what"`
+	Price float64 `yaml:"price" json:"price"`
+	Basis string  `yaml:"basis" json:"basis"`
+	URL   string  `yaml:"url,omitempty" json:"url,omitempty"`
+}
+
+// Swivel is what one turning plate costs and weighs.
+type Swivel struct {
+	// SlideBack is how far the seat goes back on its rails before it turns, so
+	// the driver's backrest comes round clear of the steering wheel.
+	SlideBack float64 `yaml:"slide_back" json:"slide_back"`
+	MassKg    float64 `yaml:"mass_kg" json:"mass_kg"`
+	Price     float64 `yaml:"price" json:"price"`
+	Basis     string  `yaml:"basis" json:"basis"`
+	URL       string  `yaml:"url,omitempty" json:"url,omitempty"`
+	// Extras are bought once for the row, whatever the number of plates.
+	Extras []Extra `yaml:"extras,omitempty" json:"extras,omitempty"`
+	Note   string  `yaml:"note,omitempty" json:"note,omitempty"`
+}
+
+// SwivelX is the point a seat turns about, which leaves it SlideBack further
+// back once it has gone half way round.
+func (s Seat) SwivelX() float64 {
+	x := (s.XFront.Value + s.CushionRearX()) / 2
+	if s.Swivel != nil {
+		x += s.Swivel.SlideBack / 2
+	}
+	return x
+}
+
+// Isofix lists the places on a three-seat bench that have child seat anchors.
+type Isofix struct {
+	Confidence Confidence `yaml:"confidence" json:"confidence"`
+	Places     []string   `yaml:"places" json:"places"`
+	Note       string     `yaml:"note,omitempty" json:"note,omitempty"`
+}
+
+// BenchPlaces are the three places on a bench, left to right.
+var BenchPlaces = []string{"left", "middle", "right"}
+
+// PlaceY is the width of the bench that one place takes up.
+func (s Seat) PlaceY(place string) Range {
+	third := s.Width.Value / 3
+	i := slices.Index(BenchPlaces, place)
+	return Range{-s.HalfWidth() + third*float64(i), -s.HalfWidth() + third*float64(i+1)}
 }
 
 // IsBench reports whether this row is a single full-width bench.
@@ -619,6 +789,22 @@ type Module struct {
 	// the centre of gravity exactly as before — it just is not carpentry.
 	Gear bool `yaml:"gear,omitempty" json:"gear,omitempty"`
 
+	// Price is what this one thing costs to buy, for anything that is not cut
+	// from sheet or stick. The cost report works those out from the geometry.
+	Price *float64 `yaml:"price,omitempty" json:"price,omitempty"`
+	// PriceBasis is "guess" when nobody has seen that price in a shop, and
+	// PriceURL is the page it was seen on.
+	PriceBasis string `yaml:"price_basis,omitempty" json:"price_basis,omitempty"`
+	PriceURL   string `yaml:"price_url,omitempty" json:"price_url,omitempty"`
+
+	// StockMm is the sheet this is cut from, for a part drawn as a deeper
+	// envelope than its material. Unset means its thinnest dimension.
+	StockMm float64 `yaml:"stock_mm,omitempty" json:"stock_mm,omitempty"`
+
+	// Look tells the viewer what the thing is, so a cooler can look like a
+	// cooler. It changes nothing about where the part is or what it hits.
+	Look string `yaml:"look,omitempty" json:"look,omitempty"`
+
 	// RemovalStage overrides which pass of the strip-out this comes off in.
 	// Leave it alone unless the rule in RemovalStageOf gets it wrong: the order
 	// is derivable from what a thing IS, and a derived order cannot drift out of
@@ -900,6 +1086,14 @@ type RouteItem struct {
 	Waypoints []Waypoint `yaml:"waypoints" json:"waypoints"`
 	Requires  []Requires `yaml:"requires,omitempty" json:"requires,omitempty"`
 
+	// From names the module the body starts inside, which is therefore not an
+	// obstacle. Its door is, and that belongs in Gates.
+	From string `yaml:"from,omitempty" json:"from,omitempty"`
+
+	// SeatRemoved means the movable row 2 seat has been lifted out of the van
+	// altogether rather than tipped.
+	SeatRemoved bool `yaml:"seat_removed,omitempty" json:"seat_removed,omitempty"`
+
 	// Gates are the openings the route passes through. Headroom along a path
 	// says nothing about the hole at the end of it — a crate 580 tall has a
 	// door only 430 tall, and that is the number that decides whether the
@@ -936,6 +1130,8 @@ type Waypoint struct {
 type Spec struct {
 	Meta        Meta        `yaml:"meta" json:"meta"`
 	Exterior    Exterior    `yaml:"exterior" json:"exterior"`
+	RoofBars    *RoofBars   `yaml:"roof_bars,omitempty" json:"roof_bars,omitempty"`
+	RoofTent    *RoofTent   `yaml:"roof_tent,omitempty" json:"roof_tent,omitempty"`
 	Interior    Interior    `yaml:"interior" json:"interior"`
 	WheelArches WheelArches `yaml:"wheel_arches" json:"wheel_arches"`
 	Apertures   Apertures   `yaml:"apertures" json:"apertures"`
@@ -944,11 +1140,14 @@ type Spec struct {
 	Seating     Seating     `yaml:"seating" json:"seating"`
 	SeatRails   SeatRails   `yaml:"seat_rails" json:"seat_rails"`
 	Materials   Materials   `yaml:"materials" json:"materials"`
+	Prices      Prices      `yaml:"prices" json:"prices"`
 	Variants    Variants    `yaml:"variants" json:"variants"`
 	Modules     []Module    `yaml:"modules" json:"modules"`
 	Routes      Routes      `yaml:"routes" json:"routes"`
 
 	SourcePath string `yaml:"-" json:"source_path"`
+	// LayoutName is the layout in force, or "" for the design in the spec itself.
+	LayoutName string `yaml:"-" json:"layout_name"`
 }
 
 // Load reads and validates a spec file.
@@ -967,6 +1166,15 @@ func LoadVariant(path, name string) (*Spec, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read spec: %w", err)
 	}
+	return Parse(raw, path, name, nil)
+}
+
+// Parse builds a spec from its YAML: the variant's skeleton is swapped in first,
+// then the layout, if there is one, and only then is anything validated.
+func Parse(raw []byte, path, name string, lay *Layout) (*Spec, error) {
+	if name == "" && lay != nil {
+		name = lay.Variant
+	}
 	var s Spec
 	if err := yaml.Unmarshal(raw, &s); err != nil {
 		return nil, fmt.Errorf("parse spec %s: %w", path, err)
@@ -974,6 +1182,11 @@ func LoadVariant(path, name string) (*Spec, error) {
 	s.SourcePath = path
 	if err := s.applyVariant(name); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if lay != nil {
+		if err := s.applyLayout(lay); err != nil {
+			return nil, fmt.Errorf("layout %q: %w", lay.Label, err)
+		}
 	}
 	if err := s.Validate(); err != nil {
 		return nil, fmt.Errorf("invalid spec %s: %w", path, err)
@@ -1076,6 +1289,13 @@ func (s *Spec) dims() []*Dim {
 	add("exterior.height_overall", &s.Exterior.HeightOverall)
 	add("exterior.track_rear", &s.Exterior.TrackRear)
 
+	if b := s.RoofBars; b != nil {
+		add("roof_bars.first_x", &b.FirstX)
+		for i := range b.Gaps {
+			add(fmt.Sprintf("roof_bars.gaps.%d", i+1), &b.Gaps[i])
+		}
+	}
+
 	add("interior.floor_top_z", &s.Interior.FloorTopZ)
 	add("interior.height_max", &s.Interior.HeightMax)
 	add("interior.width_max", &s.Interior.WidthMax)
@@ -1138,6 +1358,12 @@ func (s *Spec) Validate() error {
 	}
 
 	if err := s.validateExterior(); err != nil {
+		return err
+	}
+	if err := s.RoofBars.validate(); err != nil {
+		return err
+	}
+	if err := s.RoofTent.validate(); err != nil {
 		return err
 	}
 	if err := s.validateInterior(); err != nil {
@@ -1345,6 +1571,41 @@ func (s *Spec) validateSeating() error {
 		if st.BackrestTopAboveFloor.Value <= st.CushionTopAboveFloor.Value {
 			return fmt.Errorf("%s: backrest_top %g must be above cushion_top %g",
 				p, st.BackrestTopAboveFloor.Value, st.CushionTopAboveFloor.Value)
+		}
+		if sp := st.Split; sp != nil {
+			if !st.IsBench() {
+				return fmt.Errorf("%s.split: only a bench can be split", p)
+			}
+			if !sp.Confidence.Known() {
+				return fmt.Errorf("%s.split: missing or unknown confidence %q", p, sp.Confidence)
+			}
+			if math.Abs(sp.Y) >= st.HalfWidth() {
+				return fmt.Errorf("%s.split.y: %g is outside the bench (±%g)", p, sp.Y, st.HalfWidth())
+			}
+			if sp.TipDeg <= 0 || sp.TipDeg > 90 {
+				return fmt.Errorf("%s.split.tip_deg: %g is out of range 0..90", p, sp.TipDeg)
+			}
+		}
+		if sw := st.Swivel; sw != nil {
+			if st.IsBench() {
+				return fmt.Errorf("%s.swivel: only separate seats can turn", p)
+			}
+			if sw.MassKg < 0 || sw.Price < 0 || sw.SlideBack < 0 {
+				return fmt.Errorf("%s.swivel: mass, price and slide_back cannot be negative", p)
+			}
+		}
+		if iso := st.Isofix; iso != nil {
+			if !st.IsBench() {
+				return fmt.Errorf("%s.isofix: only a bench has places to name", p)
+			}
+			if !iso.Confidence.Known() {
+				return fmt.Errorf("%s.isofix: missing or unknown confidence %q", p, iso.Confidence)
+			}
+			for _, pl := range iso.Places {
+				if !slices.Contains(BenchPlaces, pl) {
+					return fmt.Errorf("%s.isofix.places: %q is not one of %v", p, pl, BenchPlaces)
+				}
+			}
 		}
 		if st.UnderSeatClearHeight.Value >= st.CushionTopAboveFloor.Value {
 			return fmt.Errorf("%s: under_seat_clear_height %g cannot reach above the cushion top %g",
@@ -1718,6 +1979,21 @@ func (mo Motion) PivotOf(m Module, floorZ float64) (p [3]float64) {
 	return p
 }
 
+// The movable row 2 seat is part of the van, not a module, but a route has to be
+// able to say "that seat has to be out of the way first". These are its names.
+const (
+	RightSeat     = "seat_row2_right_cushion"  // 0 = in place, 1 = tipped forward
+	RightBackrest = "seat_row2_right_backrest" // 0 = folded, 1 = upright
+)
+
+// PartName is what a name used in a requires list is called in the model.
+func PartName(name string) string {
+	if strings.HasPrefix(name, "seat_") {
+		return name
+	}
+	return "module_" + name
+}
+
 func (s *Spec) validateRoutes() error {
 	r := s.Routes
 	if len(r.Items) == 0 {
@@ -1736,7 +2012,13 @@ func (s *Spec) validateRoutes() error {
 	for _, m := range s.Modules {
 		byName[m.Name] = true
 	}
+	if s.Seating.Row2.Split != nil {
+		byName[RightSeat], byName[RightBackrest] = true, true
+	}
 	for i, it := range r.Items {
+		if it.From != "" && !byName[it.From] {
+			return fmt.Errorf("routes.items[%d] %q: starts from unknown module %q", i, it.Name, it.From)
+		}
 		if it.Name == "" {
 			return fmt.Errorf("routes.items[%d]: name is required", i)
 		}

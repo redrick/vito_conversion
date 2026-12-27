@@ -22,93 +22,107 @@
     <button id="btn-panel" aria-label="Panel">☰</button>
     <aside id="sidebar">
       <header>
-        <h1 id="veh-title">Vito</h1>
-        <p id="veh-sub" class="sub"></p>
+        <div class="row">
+          <select id="layout-pick" aria-label="Layout"></select>
+          <button id="btn-compare">Compare</button>
+        </div>
+        <dl id="layout-numbers"></dl>
+        <p id="layout-status"></p>
+        <button id="btn-draft" class="wide hidden">Bring back what you did not save</button>
       </header>
 
-      <!-- Animate comes first and does not collapse: it is what the model is
-           for. Everything below it folds away so it can have the screen. -->
-      <section id="anim-section" class="hidden">
-        <h2>Animate</h2>
-        <p class="sub">Static geometry cannot tell you whether it clears. Watch it move.</p>
-        <div id="anim-modes" class="views"></div>
-        <div id="anim-routes"></div>
-        <div id="anim-motions"></div>
-        <button id="btn-anim-reset" class="wide">Reset to the modelled pose</button>
-        <div id="anim-readout" class="readout"></div>
-      </section>
+      <nav id="tabs" role="tablist">
+        <button role="tab" data-tab="look">Look</button>
+        <button role="tab" data-tab="change" id="tab-btn-change">Change</button>
+        <button role="tab" data-tab="build">Build</button>
+      </nav>
 
-      <!-- NOT an animation, and it used to sit in the panel above pretending to
-           be one. Picking a skeleton reloads the page with a different build
-           from the server, which threw away every motion you had open and
-           looked, correctly, like the button had done nothing. -->
-      <section id="variant-section" class="hidden">
-        <h2>Skeleton</h2>
-        <p class="sub">A different build, fetched fresh. Reloads the page.</p>
-        <div id="variant-buttons" class="views"></div>
-        <div id="variant-readout" class="readout"></div>
-      </section>
+      <div id="tab-look" class="hidden">
+        <section>
+          <div id="scene-buttons" class="grid"></div>
+        </section>
+        <section>
+          <h2>Through the eyes of</h2>
+          <div class="row">
+            <button data-sit="driver">Driver</button>
+            <button data-sit="child">Child</button>
+            <button data-sit="dog">Dog</button>
+          </div>
+        </section>
+        <section>
+          <h2>Open</h2>
+          <div id="open-buttons" class="grid"></div>
+        </section>
+        <section>
+          <label class="toggle"><input type="checkbox" id="opt-night"> Night</label>
+          <label class="toggle"><input type="checkbox" id="opt-closed"> Solid walls</label>
+        </section>
+      </div>
 
-      <details class="panel" open>
-        <summary>View</summary>
-        <div class="views">
-          <button data-view="iso">Iso</button>
-          <button data-view="side">Side</button>
-          <button data-view="top">Top</button>
-          <button data-view="rear">Rear</button>
+      <div id="tab-change" class="hidden">
+        <p class="sub">Click a part and drag it. Hold Shift to lift it. Pull a coloured dot to resize it. Red does not fit.</p>
+        <select id="edit-add" aria-label="Add a part"><option value="">Add a part…</option></select>
+        <div class="row">
+          <button id="btn-undo">Undo</button>
+          <button id="btn-redo">Redo</button>
         </div>
-        <button id="btn-measure" class="wide">Measure between two points</button>
-        <label class="toggle"><input type="checkbox" id="opt-material"> Colour by material</label>
-        <div id="material-legend"></div>
-        <!-- Panels sitting flush against each other read as one lump of timber.
-             Pulling them apart is the only way to see what the skeleton is. -->
-        <label class="slider-label" for="opt-explode">Pull the build apart</label>
-        <input type="range" id="opt-explode" min="0" max="100" value="0">
-        <label class="toggle"><input type="checkbox" id="opt-wire"> Wireframe</label>
-        <label class="toggle"><input type="checkbox" id="opt-grid" checked> Ground grid</label>
-        <label class="toggle"><input type="checkbox" id="opt-floorref" checked> Measure from floor</label>
-        <button id="btn-reload" class="wide">Reload spec</button>
-      </details>
-
-      <details class="panel hidden" id="findings-section">
-        <summary>Clearance <span id="findings-count" class="badge"></span></summary>
-        <ul id="findings-list"></ul>
-      </details>
-
-      <details class="panel">
-        <summary>Parts</summary>
-        <div id="layers"></div>
-      </details>
-
-      <details class="panel">
-        <summary>Build envelope</summary>
-        <dl id="metrics"></dl>
-      </details>
-
-      <details class="panel">
-        <summary>Section</summary>
-        <div class="views" id="section-axis">
-          <button data-axis="off" class="active">Off</button>
-          <button data-axis="x">X</button>
-          <button data-axis="y">Y</button>
-          <button data-axis="z">Z</button>
+        <label class="toggle"><input type="checkbox" id="opt-hidebed"> Hide the bed</label>
+        <div id="edit-part" class="hidden">
+          <strong id="edit-name"></strong>
+          <p id="edit-why" class="sub"></p>
+          <div id="edit-fields"></div>
+          <div class="row">
+            <button id="btn-copy">Copy</button>
+            <button id="btn-delete">Delete</button>
+          </div>
         </div>
-        <input type="range" id="section-pos" min="0" max="1000" value="500" disabled>
-        <label class="toggle"><input type="checkbox" id="section-flip"> Flip side</label>
-        <div id="section-readout" class="readout"></div>
-      </details>
+        <p id="edit-error" class="hidden"></p>
+        <section id="save-box">
+          <h2>Save as your own</h2>
+          <div class="row">
+            <input type="text" id="save-name" maxlength="60" aria-label="Layout name">
+            <button id="btn-save">Save</button>
+          </div>
+          <p id="save-state" class="sub"></p>
+          <button id="btn-forget" class="wide hidden">Delete this layout</button>
+        </section>
+      </div>
 
-      <details class="panel" id="calib-section">
-        <summary>Needs measuring <span id="calib-count" class="badge"></span></summary>
-        <p class="sub">Estimated dimensions. Verify before cutting.</p>
-        <ul id="calib-list"></ul>
-      </details>
+      <div id="tab-build" class="hidden">
+        <section>
+          <p class="sub">Click any part to see its size.</p>
+          <button id="btn-measure" class="wide">Measure between two points</button>
+          <div class="row">
+            <button data-view="side">Side</button>
+            <button data-view="top">Above</button>
+            <button data-view="rear">Behind</button>
+          </div>
+          <label class="toggle"><input type="checkbox" id="opt-hidevan"> Hide the van</label>
+          <label class="slider-label" for="opt-explode">Pull it apart</label>
+          <input type="range" id="opt-explode" min="0" max="100" value="0">
+        </section>
+        <section id="measure-section">
+          <h2>Measure in the van first</h2>
+          <p class="sub">These are still guesses. Check them before you cut anything.</p>
+          <dl id="measure-list"></dl>
+        </section>
+        <section>
+          <h2>Building materials</h2>
+          <p class="sub">What you need to start building.</p>
+          <table id="shop-build" class="shopping"></table>
+        </section>
+        <section>
+          <h2>Everything else</h2>
+          <p class="sub">None of it is needed to start. Buy it one at a time.</p>
+          <table id="shop-later" class="shopping"></table>
+          <p id="shopping-note" class="sub"></p>
+        </section>
+      </div>
     </aside>
 
     <main id="stage">
       <div id="hud">
-        <span id="hud-pos">—</span>
-        <span id="hud-hint">drag orbit · scroll zoom · right-drag pan · click a part</span>
+        <span id="hud-hint">drag to turn · scroll to zoom · right-drag to move</span>
       </div>
       <div id="picked" class="hidden">
         <strong id="picked-label"></strong>
@@ -118,6 +132,13 @@
       <div id="measure-box" class="hidden">
         <strong>Measure</strong>
         <p id="measure-text">Click the first point.</p>
+      </div>
+      <div id="caption" class="hidden"></div>
+      <div id="toast" class="hidden" role="status"></div>
+      <div id="compare" class="hidden">
+        <header><strong>Layouts side by side</strong><button id="btn-compare-close">Close</button></header>
+        <table id="compare-table"></table>
+        <p class="sub">Click a name to open it. Weight is only what you build. Everything else is the roof tent, the bars, the cooler and so on.</p>
       </div>
       <div id="error" class="hidden"></div>
     </main>

@@ -120,6 +120,71 @@ exterior:
     axle_x: [0, 3200]
 
 # ---------------------------------------------------------------------------
+# ROOF BARS - four crossbars on the factory fixing points
+# ---------------------------------------------------------------------------
+# Mercedes publishes no positions that could be found. These are scaled off the
+# top view in Van Guard's fitting sheet IN8087 (4-bar kit VG264-4, "Vito 2004 on").
+# It draws the short van, so the 245 mm the long one has extra is all put in the
+# last gap; it could be shared with the gap before. Check: the outermost holes
+# then come out about 2660 mm apart, and Front Runner's rail for the long
+# V-Class (FAMV004) is 2666 mm long.
+roof_bars:
+  name: Thule ProBar, set of 4 for the factory points, 8 lockable feet
+  url: https://www.autodoplnky-obchod.cz/profesionalni-stresni-nosice-mercedes-vito-w447-2014-na-montazni-body--sada-4-probar-pricniku-thule/
+  price: 20998           # autodoplnky-obchod.cz with VAT, seen 2026-12-27
+  basis: seen
+  length: 1750
+  first_x:
+    value: 1100
+    confidence: estimated
+    note: Front pair of roof points, measured back from the centre of the front wheel. Good to about 10 cm.
+  gaps:
+    - value: 800
+      confidence: estimated
+      note: Roof points, first to second, middle of each pair. Scaled off a drawing.
+    - value: 760
+      confidence: estimated
+      note: Roof points, second to third, middle of each pair. Scaled off a drawing.
+    - value: 970
+      confidence: estimated
+      note: Roof points, third to last, middle of each pair. 725 on the short van plus the 245 mm of extra length.
+  half_width: 670        # DeltaVan's bar lengths put the points 1333 to 1363 apart
+  mass_kg: 10.4          # of Van Guard's aluminium set of four; the shop gives no weight for Thule's
+  limits: {2: 100, 3: 150}   # kg while driving, normal roof
+  note: >
+    The limits are what DeltaVan quotes from the Mercedes body builder guidelines,
+    not read in the original. No figure was found for four bars, so
+    count on 150. Every point is a pair of holes under plastic plugs, M6. The front
+    and last points sit lower than the middle two, so those bars need feet about
+    4 cm taller to be level. One rack maker leaves the front points unused because
+    the roof slopes too much there, and one seller says they are for a rail only.
+    The same shop has three Thule WingBar Evo bars for 13 499 Kc, 150 kg at most,
+    with six feet and raising pads. The tent only needs three. For the ProBar set
+    it gives no load, only "see the van's papers".
+
+# ---------------------------------------------------------------------------
+# ROOF TENT - the main bed
+# ---------------------------------------------------------------------------
+roof_tent:
+  name: Sovnaran Bjormutt XL ALU
+  url: https://www.sovnaran.cz/autostan-bjormutt-xl-alu-znacky-s--vnaran-predstan-zdarma/
+  x_front: 1815          # centred over the back three bars, clear of the sloping front
+  side: right            # it folds out over the sliding door
+  closed: [1900, 1150, 250]    # length, width, height
+  open: [1900, 2200, 1100]
+  bed: [1850, 2020, 50]        # along the van, across it, thickness
+  bars_height: 80        # guess: roof skin to the underside of the tent
+  mass_kg: 79
+  price: 54990
+  basis: seen
+  checked: "2026-12-27"
+  note: >
+    The page says it tilts open to the side but not which side the hinge is on,
+    nor how strong the roof bars have to be. Awning, ladder, mattress and the
+    clamps for the bars come with it; the bars do not. The closed height is 25 cm
+    in one row of the page and 26 in another.
+
+# ---------------------------------------------------------------------------
 # INTERIOR ENVELOPE
 # ---------------------------------------------------------------------------
 interior:
@@ -417,11 +482,57 @@ seating:
     y_centres:
       confidence: estimated
       values: [-560, 560]     # driver (left, LHD), front passenger (right)
+    # THE FRONT SEATS TURN ROUND. Without that the front of the van is dead
+    # space when parked. These are turning plates under the seats the van already
+    # has; whole new captain's chairs are not priced here.
+    swivel:
+      slide_back: 120  # on its own rails, before turning
+      mass_kg: 8.5
+      price: 7569      # Reslshop with VAT, seen 2026-12-27
+      basis: seen
+      url: https://www.reslshop.cz/otocna-konzola-pro-mercedes-vito-viano-a-sprinter-strana-ridice/
+      extras:
+        - { what: handbrake adapter for the driver's plate, price: 1346, basis: guess, url: https://www.reslshop.cz/adapter-paky-rucni-brzdy-2/ }   # shop price; not confirmed to fit the W447
+        - { what: screws for the turning plates, price: 400, basis: guess }
+      note: >
+        Scopema 59688 (driver) and 59686 (passenger), for the W447 from 2015, 7 569
+        Kc each at reslshop.cz; svetkaravanu.cz has them for 7 990. Reslshop says
+        the driver's side needs a handbrake adapter, that the plate raises the seat
+        37 mm, and that it has to be written into the van's papers.
+        Ask before buying: does it fit this van's seats (electric adjustment,
+        airbag), and are the screws in the box. Only for single seats: a double passenger bench
+        would have to be swapped for one first. The plate lifts the seat a
+        little, which the drawing does not show.
+        TO TURN ONE: slide it back 120, open the front door, and turn it so the
+        front goes past the door and the backrest through the middle. That way
+        round it clears the cooler and the steering wheel, by the estimated
+        sizes. A plate with an offset pivot turns differently.
 
   row2:
     keep: true
     removable: true
     folded: true
+    # THE RIGHT SEAT MOVES ON ITS OWN, and that is the dog's way out.
+    split:
+      confidence: estimated
+      y: 233
+      tip_deg: 45
+      note: >
+        The right-hand third of the bench folds its backrest and then tips
+        forward as one piece, legs included. FOLDING THE BACKREST IS NOT ENOUGH:
+        folded, the seat is still a block 534 tall between the dog and the door.
+        Mercedes' manual describes this section as EASY-ENTRY; whether THIS
+        bench has it is the owner's to confirm. The other way is to lift the
+        seat out. The split at a third of the width and the 45 degrees are
+        estimates.
+    # WHO SITS WHERE. The right-hand seat has no anchors, so it stays free, and
+    # it is the one that has to move for the dog.
+    isofix:
+      confidence: measured
+      places: [left, middle]
+      note: >
+        OWNER OBSERVATION: child seats go behind the driver and in the middle.
+        The seat behind the front passenger has no ISOFIX.
     # CAMP MODE. The backrest is rigidly rotated forward about the bottom-front
     # edge of the panel onto the cushion. Nothing else needs stating: the folded
     # height (534 above the floor — thickness x cos(rake), not thickness) and
@@ -567,13 +678,10 @@ seat_rails:
 # The 86 mm from there up to the deck is closed by a loose infill panel, so the
 # bed is dead flat with the panel in and the bench is a step with it out.
 #
-# THE DOG'S TWO EXITS. The sliding door aperture (1500-2530) is ENTIRELY
-# alongside row 2 — every millimetre of under-deck space is aft of it. A crate
-# parked under the deck therefore has no side exit of its own. What makes both
-# exits work is the 80 mm step: the right-hand under-deck bay is left clear
-# from the crate forward to x 2340, where the dog steps up onto the folded
-# bench at 540 and straight out of the sliding door. Rear exit is direct.
-# The infill panel over the folded bench lifts out when the dog needs the run.
+# THE DOG GOES OUT OF THE SIDE DOOR and nothing is unloaded for it: open the
+# sliding door, fold and tip the right-hand row 2 seat, open the crate. The big
+# drawer behind the crate is never touched. The crate's door faces forward, and
+# the space between the tipped seat and the crate is where the dog turns right.
 #
 # EVERYTHING BELOW THE DECK stays inside y +/-635 because that is the wheel
 # arch pinch. The deck itself sits at 1155 above ground, well clear of the
@@ -657,6 +765,35 @@ materials:
         solid, so 0.36. NOTE THIS IS HEAVIER THAN SPRUCE for the same job —
         1.55 kg/m against 0.95. Aluminium here buys precision, no moisture
         movement and bolt-apart assembly. It does not buy lightness.
+
+# ---------------------------------------------------------------------------
+# PRICES — Czech retail including VAT. Quantities come from the geometry.
+# ---------------------------------------------------------------------------
+# basis: seen   = on the shop's own page on the date below
+#        scaled = worked out from a seen price of the same thing in another size
+#        guess  = nobody has looked yet
+prices:
+  currency: Kč
+  checked: "2026-12-27"
+  note: >
+    What the Light and Cheapest layouts use was seen on 2026-12-27; 18 and 25 mm sheets and the 500 runners
+    are from 2026-08-12. The 12 mm sheet is film-faced on both sides: glue does not hold on the film, so
+    screw it or sand the film off first. No plain poplar 12 mm was found. The 9 mm page gives the length as
+    2440 in one place and 2500 in another.
+  waste: 1.2
+  sheet_m2: 3.125      # 2500 x 1250
+  sheets:
+    - { material: ply_poplar, mm: 9, price: 737, basis: seen, url: "https://www.adrevoeshop.cz/vodovzdorna-preklizka-9x1250x2500-topol-kvalita-c-/c-5x-podelna" }
+    - { material: ply_poplar, mm: 12, price: 1129, basis: seen, url: "https://eshop.drevotyp.cz/preklizka-stavebni-vodovzdorna-12-2500-1250-topol" }
+    - { material: ply_poplar, mm: 18, price: 1336, basis: seen }
+    - { material: ply_poplar, mm: 25, price: 1855, basis: scaled }
+  sticks:
+    - { material: spruce, section_mm2: 900, size: 45 x 20 mm, per_metre: 17.54, basis: seen, url: "https://www.palubky-eshop.cz/smrkova-konstrukcni-lat-20-x-45-mm-" }
+  runners:             # the shortest pair that is long enough is the one used
+    - { mm: 500, kg: 45, price: 280, basis: seen }
+    - { mm: 800, kg: 120, price: 1754, basis: seen, url: "https://eshop.drevotyp.cz/vysuv-kulickovy-800mm-120kg" }
+    - { mm: 1200, kg: 120, price: 2489, basis: seen, url: "https://eshop.drevotyp.cz/vysuv-kulickovy-1200mm-120kg" }
+  fixings: { price: 3200, basis: guess }
 
 # ---------------------------------------------------------------------------
 # VARIANTS — the same build on a different skeleton.
@@ -1148,6 +1285,7 @@ modules:
     note: The same on the crate side, on top of the right-hand upright.
 
   - name: bed_deck
+    look: slats
     type: box
     material: beech_lvl
     # NOT PLYWOOD. 53 x 8 sprung beech slats at a 103 pitch, 13 of them, each
@@ -1159,6 +1297,7 @@ modules:
     # 5.6, and it is what two adults already sleep on in every bed in the
     # country. What it will NOT do is take a point load — you cannot kneel on
     # one slat, and nothing with feet stands on it.
+    price: 2250   # a complete 140 x 200 frame, 28 beech slats, Kaufland, seen 2026-12-27
     solid_fraction: 0.12
     x: [2820, 4157]
     y: [-710, 710]
@@ -1187,6 +1326,7 @@ modules:
   - name: bed_hatch
     type: box
     material: ply_poplar
+    stock_mm: 18
     solid_fraction: 0.6   # 18 mm ply with an edge frame so it stays flat and takes the hinge screws.
     x: [2420, 2820]
     y: [-710, 0]
@@ -1222,8 +1362,7 @@ modules:
         is the difference between a hinge that works and one you file off.
     note: >
       400 x 710 of the bed deck, hinged, over the front locker. It is on the LEFT
-      half only: the right half of the deck front sits over the bulk drawer and
-      the dog's tunnel, and both of those want to stay solid.
+      half only: the right half of the deck front sits over the dog crate.
       IN CAMP you lift the mattress corner and the hatch. IN TRAVEL the flipped
       infill panels lie across it, so this is not the locker you raid at a fuel
       stop - which is exactly why the dull heavy things live in it.
@@ -1231,6 +1370,7 @@ modules:
   - name: bed_deck_front_right
     type: box
     material: ply_poplar
+    stock_mm: 18
     solid_fraction: 0.55   # Sheeted, not slatted — so 0.55 where bed_deck is 0.47. See the note.
     x: [2420, 2820]
     y: [0, 710]
@@ -1238,13 +1378,14 @@ modules:
     colour: "#c8a165"
     note: >
       The other half of the deck front, fixed. Over the bulk drawer, which needs
-      a solid lid because the dog walks under it — so this one stays sheeted
+      a solid lid because the crate stands under it — so this one stays sheeted
       while the sleeping deck behind it is slatted. It carries no mattress in
       travel, which is why it can be sealed without growing mould.
 
   - name: bed_infill_left
     type: box
     material: ply_poplar
+    stock_mm: 18
     solid_fraction: 0.35   # 18 mm ply skin on a 68 mm frame. Counted solid this panel is 18.7 kg, which is not something you flip one-handed.
     x: [1740, 2420]
     y: [-710, 0]
@@ -1279,6 +1420,7 @@ modules:
   - name: bed_infill_right
     type: box
     material: ply_poplar
+    stock_mm: 18
     solid_fraction: 0.35   # As its pair.
     x: [1740, 2420]
     y: [0, 710]
@@ -1300,11 +1442,10 @@ modules:
         and it wants the right-hand mattress folded and stacked back for the
         same reason.
     note: >
-      The right-hand half of the bed's foot end. It USED TO BE THE DOG GATE,
-      back when the dog went out of the sliding door; the crate now faces the
-      tailgate, so this is a bed panel and nothing else. Splitting the infill in
-      two is still worth it — half the bed can come apart without the other
-      half, and the halves are what one person can lift.
+      The right-hand half of the bed's foot end. It lies on the seat the dog's
+      way out depends on, so it flips back before that seat can tip. In two
+      halves because half the bed can come apart without the other half, and
+      the halves are what one person can lift.
 
   # THE MATTRESS TRI-FOLDS, in two halves, and the folded blocks live on the
   # front of the bed while you drive. Three 806 mm sections each: the outer two
@@ -1405,8 +1546,8 @@ modules:
       travel: 1
       label: Mattress - fold right
     note: >
-      Foot section, right half. This is also the piece you fold back on its own
-      to let the dog out of the sliding door without touching the other half.
+      Foot section, right half. With the bed made up this half folds back on its
+      own to free the right-hand seat, without touching the other half.
 
   - name: mattress_right_mid
     type: box
@@ -1589,8 +1730,11 @@ modules:
   # plywood, so they are drawn as what they are rather than as blocks. Both are
   # lift-out: the stove to change its cartridge and to travel, the sink to empty.
   - name: kitchen_stove
+    look: stove
     type: carcass
     mass_kg: 1.5
+    price: 799   # Decathlon, seen 2026-12-27
+    price_url: https://www.decathlon.cz/p/kempingovy-varic-s-jednim-horakem-campingaz-bistro-plus/_/R-p-X8746353
     parent: kitchen_drawer
     thickness: 18
     open: [top]
@@ -1655,8 +1799,11 @@ modules:
       next to it.
 
   - name: kitchen_sink
+    look: basin
     type: carcass
     mass_kg: 0.9
+    price: 799   # Decathlon, seen 2026-12-27
+    price_url: https://www.decathlon.cz/p/kempingovy-drez-compact-10-l-nadoba-na-odpadni-vodu/350044/m8829976
     parent: kitchen_drawer
     thickness: 20
     open: [top]
@@ -1765,8 +1912,11 @@ modules:
       of water behind an unlatched door on a slope is how you find out.
 
   - name: kitchen_jerrycan
+    look: jerrycan
     type: box
     mass_kg: 0.45
+    price: 409   # Vango 10 l, from 409 on Heureka, seen 2026-12-27
+    price_url: https://kanystry.heureka.cz/vango-jerrycan-kanystr-10-l/
     payload_kg: 10
     parent: kitchen_drawer
     x: [3300, 3620]
@@ -1783,8 +1933,12 @@ modules:
       along the front, and the cap on top is reachable with the door open.
 
   - name: kitchen_faucet
+    look: faucet
     type: box
     mass_kg: 0.36
+    price: 950   # stand-in: Camp4 rechargeable pump shower; no tap with a magnet found
+    price_basis: guess
+    price_url: https://www.reslshop.cz/kempinkova-sprcha-s-elektrickym-bateriovym-cerpadlem/
     parent: kitchen_drawer_food
     x: [3100, 3254]
     y: [-459, -391]
@@ -1907,20 +2061,49 @@ modules:
       to think about it: two for clothes, one for bedding. 12 mm ply, dividers
       housed into the sides.
 
-  # THE RIGHT-HAND COLUMN IS CRATE IN FRONT, DRAWER BEHIND IT. It used to be the
-  # other way round, and the other way round does not work: the drawer had
-  # nowhere to go. Rearward it drove 535 mm into the crate; forward it hit the
-  # folded bench, whose top is at 534 against a drawer bottom at 45. A drawer
-  # that cannot open is a box with a handle on it.
-  #
-  # Swapped, everything in this column comes out of the back — the drawer on its
-  # slides, and the dog through the bay the drawer leaves behind. The price is
-  # that the tailgate has to be up before anything happens on this side of the
-  # van, including the dog, and that is the price we are paying.
+  - name: clothes_cubes_rear
+    type: box
+    look: packing_cubes
+    mass_kg: 0
+    parent: clothes_drawer
+    x: [3755, 4105]
+    y: [-210, -30]
+    z_from_floor: [51, 551]
+    colour: "#d9a441"
+    note: Four packing cubes standing on edge, two deep and two high. Drawn at 35 x 25 x 9 cm each, an assumed size.
+  - name: clothes_cubes_middle
+    type: box
+    look: packing_cubes
+    mass_kg: 0
+    parent: clothes_drawer
+    x: [3307, 3657]
+    y: [-210, -30]
+    z_from_floor: [51, 551]
+    colour: "#d9a441"
+    note: Four packing cubes standing on edge, two deep and two high. Drawn at 35 x 25 x 9 cm each, an assumed size.
+  - name: clothes_cubes_front
+    type: box
+    look: packing_cubes
+    mass_kg: 0
+    parent: clothes_drawer
+    x: [2859, 3209]
+    y: [-210, -30]
+    z_from_floor: [51, 551]
+    colour: "#d9a441"
+    note: Four packing cubes standing on edge, two deep and two high. Drawn at 35 x 25 x 9 cm each, an assumed size.
+
+  # THE RIGHT-HAND COLUMN IS CRATE IN FRONT, DRAWER BEHIND IT. The drawer opens
+  # out of the tailgate, the dog leaves by the side door, and neither has to move
+  # for the other. An earlier version sent the dog out of the back through the bay
+  # the drawer left behind, which meant putting the biggest drawer in the van down
+  # in a car park at every stop. Owner's call, 2026-12-27: no.
   - name: dog_crate
     type: box
     mass_kg: 3
+    price: 2359   # exact size 91 x 61 x 58, Homago, seen 2026-12-27
+    price_url: https://www.homago.cz/p/skladaci-prenosna-bouda-pet-home-d-91-x-s-61-x-v-58-cm-vel-l-seda
     gear: true
+    look: dog_crate
     x: [2420, 3330]
     y: [2, 612]
     z_from_floor: [0, 580]
@@ -1937,19 +2120,12 @@ modules:
       front locker and clothes drawer left, the bulk drawer aft. It cannot go
       anywhere because there is nowhere to go, not because the crate is strong.
       If the layout around it ever opens up, this decision goes back to 13 kg.
-      SHORT SIDE FORWARD, hard against the
-      back of row 2, with the long side down the wheel-arch wall. The front
-      entrance (465 x 430) faces REARWARD into the drawer bay: pull the drawer
-      out of the tailgate and the dog has a clear 827 x 540 run straight out of
-      the back of the van.
-      It stands on the VAN FLOOR through the opening in the base frame - 580
-      tall in 585 of space leaves no room to put it on a 45 mm plinth as well.
+      SHORT SIDE FORWARD, against the back of row 2, long side down the
+      wheel-arch wall. THE FRONT ENTRANCE (465 x 430) FACES FORWARD: tip the
+      right-hand row 2 seat and the dog walks out, turns right and is at the
+      sliding door. It stands on the VAN FLOOR through the opening in the base
+      frame - 580 tall in 585 of space leaves no room for a plinth as well.
       5 mm under the deck, 10 mm each side.
-      THE SIDE ENTRANCES ARE BUILT OUT. Both long faces are against something:
-      the wheel-arch wall on the right, the front locker and the clothes drawer
-      on the left. The dog leaves by the front entrance or not at all, and the
-      front entrance faces the tailgate. Rear sill is 535 above ground - the
-      ramp is not optional now, it is the only way out.
 
   - name: bulk_drawer
     type: carcass
@@ -1979,29 +2155,26 @@ modules:
       and is carried entirely on the slides at the end of the stroke. Lockable
       800 mm three-part pair; the cheapest hardware in the build.
       ONE BIG TOP-FILLED BOX, 803 x 588 x 516 - 244 L, undivided on purpose.
-      The awkward-shapes drawer: recovery gear, a folded chair, the dog ramp,
-      boots, the tent. Anything you divide in here you will regret the first
+      The awkward-shapes drawer: recovery gear, folded chairs, boots, the awning. Anything you divide in here you will regret the first
       time you need to put a 700 mm thing away.
-      IT IS ALSO THE DOG'S DOORWAY. Empty this bay and the crate's front
-      entrance opens onto 827 mm of clear run to the sill, which is why the
-      drawer is exactly as long as the space and no longer.
+      The dog has nothing to do with it: the crate opens the other way.
 
   # -------------------------------------------------------------------------
-  # THE ROW 2 FOOTWELL IS THE BEST SPOT IN THE VAN AND IT WAS BEING USED AS A
-  # STEP. 363 long x 1400 wide, and because the bed starts at 1740 there is
-  # NOTHING above it all the way to the roof. A cooler here needs no slide and
-  # no hatch: the lid opens straight up into a metre of clear air, and it does
-  # it a step inside the sliding door. It also leaves the whole right-hand
-  # column - bulk drawer, crate and the dog's rear exit - completely alone.
+  # THE COOLER STANDS BETWEEN THE FRONT SEATS. Both children sit behind it, left
+  # and middle, because only those two places have ISOFIX. Their legs, and the
+  # support legs of their seats, need the floor in front of row 2. The right-hand
+  # footwell has to stay empty so that seat can tip forward for the dog.
   #
-  # The catch is depth, and it is 13 mm. See the note on the cooler.
+  # The gap is 600 wide with the front seats where they are estimated to be.
   - name: cooler
     type: box
     mass_kg: 9
     payload_kg: 8
     gear: true
-    x: [1420, 1683]
-    y: [40, 642]
+    price: 4805
+    look: cooler
+    x: [770, 1372]
+    y: [-132, 131]
     z_from_floor: [0, 328]
     colour: "#3d4650"
     note: >
@@ -2009,19 +2182,19 @@ modules:
       602 wide x 263 deep x 328 tall, internal 350 x 250 x 190, 9 kg, 35 W,
       -20 to +20 C, 12/24 V and 230 V, battery-drain protection, Bluetooth, ECO,
       fast-cool, 45 dB, energy class E.
-      IT LIES ACROSS THE VAN, 602 along the width. Only 263 of depth needed
-      against 363 of footwell, so 45 mm to row 1 and 55 to the row 2 cushion -
-      you can get a hand down both sides of it. Right inside the sliding door:
-      open the door, lift the lid. No slide, no deck hatch, nothing to pull out.
-      IT OPENS FROM BOTH SIDES, which is worth more here than anywhere else in
-      the van: from the kerb through the sliding door, or from inside kneeling
-      on the bed, whichever you are on.
+      IT STANDS LENGTHWAYS BETWEEN THE FRONT SEATS, 602 along the van and 263
+      across a 600 gap, so there is a hand's width and more on both sides. The
+      gap is an estimate: measure it, and check there is no console, step or
+      double passenger seat in it. Loaded it is 17 kg next to people, so it has
+      to be strapped down to something that is bolted to the van.
+      From the kerb you reach it through the side door, past the empty
+      right-hand seat.
       MIND THE LISTINGS. Alza gives 602 x 328 x 263 as width x height x depth;
       needs.cz gives the same three numbers as length x width x height for what
       is plainly the same box. Alza's set is the self-consistent one (internal
       350 x 250 x 190 leaves ~75 mm of insulation either way), and it is the
-      one modelled here. On the other reading it is 328 deep and still fits,
-      with 35 mm to spare - so it goes in either way. Measure the box anyway.
+      one modelled here. On the other reading it is 328 across and 263 tall and
+      still fits. Measure the box anyway.
       The compressor end wants air. Do not build a fitted box around it.
 
   - name: cooler_lid
@@ -2029,40 +2202,38 @@ modules:
     mass_kg: 0
     gear: true
     parent: cooler
-    x: [1420, 1683]
-    y: [40, 642]
+    x: [770, 1372]
+    y: [-132, 131]
     z_from_floor: [303, 328]
     colour: "#5a6570"
     motion:
       kind: hinge
-      axis: y
-      amount: -100
-      pivot_edge: front-bottom
+      axis: x
+      amount: 100
+      pivot_edge: left-bottom
       label: Cooler lid
       note: >
-        Shown opening FORWARDS, towards row 1. The lid tip lands at X 1374, 587
-        above the floor, clearing row 1's backrest by about 163 mm. The lid is
-        double-hinged, so it will also open the other way - but not with the bed
-        made, because backwards it fouls the infill panel at 534. Forwards it
-        always works, so make that the habit.
+        Shown opening towards the driver's side, so you can reach in from the
+        side door. The lid is double-hinged and opens the other way as well.
 
   - name: jackery
     type: box
     mass_kg: 11
     gear: true
-    x: [1400, 1624]
+    price: 16999     # as a set with the 100 W solar panel
+    look: power_station
+    x: [1745, 1969]
     y: [-690, -363]
     z_from_floor: [0, 247]
     colour: "#e8a33d"
     note: >
       Jackery Explorer 1000 v2: 327 x 224 x 247, 11 kg, 1070 Wh LiFePO4, 1500 W
       out, 12 V car socket for the cooler.
-      IN THE ROW 2 FOOTWELL beside the cooler, on the LEFT - the cooler gets the
-      sliding-door side because it is the thing you open, and the Jackery is the
-      thing you plug into once and leave. 11 kg as low and as central as the van
-      allows, which is where 11 kg belongs, and in free air rather than in a
-      cupboard, which a thing that gets warm while charging wants.
-      Short 12 V run to the cooler right next to it - no cable across the van.
+      UNDER THE LEFT-HAND ROW 2 SEAT: 247 tall in 260 of clear height. 11 kg as
+      low and as central as the van allows, and nobody's feet are on it. Slide it
+      out forwards to plug something in; a child seat with a support leg stands
+      in the way of that, so run a short extension lead to the front. Leave air on both sides; it gets warm
+      while charging. The 260 is an estimate - measure it first.
       SUMS: the 15 L cooler pulls 35 W running, call it 30-40% duty in mild
       weather, so 250-340 Wh a day. The Jackery holds 1070 Wh usable-ish, so
       THREE TO FOUR DAYS cold from full - the 30 L at 60 W would have been two.
@@ -2076,9 +2247,8 @@ modules:
 # ROUTES — drive a body along a path and watch what it hits.
 # ---------------------------------------------------------------------------
 # A layout drawing cannot answer "can the dog actually get out of there".
-# A dog-sized solid walking the route can. Both routes are animated in the
-# viewer; `clearance` in the route readout is the tightest gap over the body's
-# head anywhere along the path.
+# A dog-sized solid walking the route can, and `vito check` walks it: shoulders
+# as well as head, past every part that is still in the way.
 routes:
   confidence: estimated
   note: >
@@ -2100,49 +2270,42 @@ routes:
       Reference point is the centre in X and Y and the feet in Z. 420 tall is
       the walking-through-a-door posture, not standing height.
   items:
-    # THERE IS ONE ROUTE NOW, AND IT GOES OUT OF THE BACK. The sliding-door
-    # route died with the column swap: the crate's short face is against row 2
-    # and both its long faces are built out, so the front entrance is the only
-    # opening it has, and the front entrance looks at the tailgate. That is the
-    # deal — the tailgate is up before the dog moves, the same as for everything
-    # else on this side of the van.
-    - name: dog_rear
-      label: Dog out of the rear doors
+    # BOTH ROUTES ARE THE SAME WALK. What differs is what became of the seat.
+    - name: dog_side
+      label: Dog out of the side door, right seat tipped
+      from: dog_crate
       note: >
-        The only route, and it needs TWO things: the drawer pulled out of the
-        back, and a ramp. The drawer is what makes the doorway — with it in, the
-        crate opens onto 12 mm of drawer end. The ramp is because the floor is
-        535 above ground, which is a real jump for a dog small enough to live in
-        an L crate, and worse on the way back up in the wet. A folding pet ramp
-        of about 1500 x 400 gives 20 degrees off the sill and folds to 780 to
-        live in the drawer it comes out of.
-        MIND THE 25 MM STEP at the crate mouth: the crate stands on the van
-        floor and the bay floor is the platform deck at 25. Chamfer the deck
-        edge there or the dog finds it with a toe in the dark.
-        IT USED TO SAY 45, which is where the drawer's own base sits — but the
-        dog only comes this way with the drawer pulled out, and what is left to
-        walk on is the deck under it. The route was also drawn as a slope from
-        the crate mouth up to 3750 rather than a step at the deck edge, which
-        let the dog climb through 400 mm of deck unnoticed.
+        Open the sliding door, fold and tip the right-hand row 2 seat, open the
+        crate. The big drawer stays where it is, full. Nobody
+        has to get up: both children sit left and middle, where the ISOFIX is.
       requires:
-        - { part: bulk_drawer, at: 1 }
-      gates:
+        - { part: bed_infill_right, at: 1 }
+        - { part: seat_row2_right_backrest, at: 0 }
+        - { part: seat_row2_right_cushion, at: 1 }
+      gates: &dog_gates
         - { name: crate front entrance, width: 465, height: 430 }
-        - { name: rear door aperture, width: 1300, height: 1258 }
-      waypoints:
-        - { x: 2875, y: 315, z_from_floor: 0, note: In the crate. }
-        - { x: 3320, y: 315, z_from_floor: 0, note: At the crate mouth, still on the van floor. }
-        # THE 45 IS A STEP, NOT A RAMP. Drawn as a slope from the crate mouth to
-        # 3750 the dog climbed through the deck for 400 mm — which read as
-        # clearance only while the deck's underside was on the floor and the
-        # check counted it as something to walk on. Thin the deck to 18 and the
-        # 7 mm of bearer space under it becomes a ceiling, correctly, and the
-        # slope stops being free. The rise happens at 3330, at the deck edge,
-        # which is what the note under this route has always said.
-        - { x: 3330, y: 315, z_from_floor: 25, note: Up the 25 step onto the platform deck. }
-        - { x: 3750, y: 315, z_from_floor: 25, note: Along the bay the drawer left, on the platform deck. }
-        - { x: 4157, y: 315, z_from_floor: 25, note: At the rear door line. }
-        - { x: 4450, y: 315, z_from_floor: 0, note: On the sill, at the top of the ramp. }
-        - { x: 5200, y: 315, z_from_floor: -310, note: Down the ramp - 20 degrees, not a jump. }
-        - { x: 5850, y: 315, z_from_floor: -535, note: Onto the ground. }
-        - { x: 6400, y: 315, z_from_floor: -535, note: Clear of the van. }
+        - name: gap beside the middle seat
+          width: 307
+          height: 580
+          note: From the edge of the middle seat (233) to the far side of the crate's own door (540).
+        - { name: sliding door aperture, width: 1030, height: 1264 }
+      waypoints: &dog_walk
+        - { x: 2875, y: 307, z_from_floor: 0, note: "In the crate." }
+        - { x: 2570, y: 387, z_from_floor: 0, note: "At the crate door." }
+        - { x: 2212, y: 387, z_from_floor: 0, note: "Out of the crate, behind the right-hand seat." }
+        - { x: 2212, y: 760, z_from_floor: 0, note: "Turned right, at the sliding door." }
+        - { x: 2212, y: 980, z_from_floor: 0, note: "On the sill. The ground is 535 below." }
+        - { x: 2212, y: 1350, z_from_floor: -535, note: "Down. A folding step helps on the way back up." }
+        - { x: 2212, y: 2100, z_from_floor: -535, note: "Clear of the van." }
+
+    - name: dog_side_seat_out
+      label: Dog out of the side door, right seat left at home
+      from: dog_crate
+      seat_removed: true
+      note: >
+        The same walk with the right-hand seat taken out of the van. Nothing to
+        fold, more room to turn, and one seat fewer.
+      requires:
+        - { part: bed_infill_right, at: 1 }
+      gates: *dog_gates
+      waypoints: *dog_walk

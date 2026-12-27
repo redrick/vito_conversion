@@ -38,6 +38,9 @@ type Weighed struct {
 	// Gear is carried, not built. It still weighs and still sits somewhere; it
 	// simply is not part of what you cut and bolt in.
 	Gear bool `json:"gear,omitempty"`
+	// Van is a change to the van itself, such as a turning plate under a seat.
+	// It stays when the build comes out.
+	Van bool `json:"van,omitempty"`
 }
 
 // Weights is the whole picture.
@@ -48,6 +51,7 @@ type Weights struct {
 	BuildKg   float64 `json:"build_kg"`   // what you cut, buy and bolt in
 	GearKg    float64 `json:"gear_kg"`    // what you carry but do not build: crate, cooler, battery
 	PayloadKg float64 `json:"payload_kg"` // what you pack into it
+	VanKg     float64 `json:"van_kg"`     // what you change on the van itself
 	TotalKg   float64 `json:"total_kg"`
 
 	// CoG of build + payload, in vehicle coordinates.
@@ -170,7 +174,42 @@ func Weigh(s *spec.Spec) Weights {
 		w.ByMaterial["steel"] += kg
 	}
 
-	w.TotalKg = w.BuildKg + w.GearKg + w.PayloadKg
+	for _, r := range s.Seating.Rows() {
+		st := r.Seat
+		if st.Swivel == nil || !st.Keep {
+			continue
+		}
+		for _, yc := range st.YCentres.Values {
+			w.Parts = append(w.Parts, Weighed{
+				Name: "turning plate, " + r.Key, Kg: st.Swivel.MassKg, Material: "bought", Bought: true, Van: true,
+				X: (st.XFront.Value + st.CushionRearX()) / 2, Y: yc, Z: floorZ + st.UnderSeatClearHeight.Value,
+			})
+			w.VanKg += st.Swivel.MassKg
+		}
+	}
+
+	if b := s.RoofBars; b != nil {
+		xs := b.X()
+		mid := 0.0
+		for _, x := range xs {
+			mid += x / float64(len(xs))
+		}
+		w.Parts = append(w.Parts, Weighed{
+			Name: "roof bars", Kg: b.MassKg, Material: "bought", Bought: true, Van: true,
+			X: mid, Z: s.Exterior.HeightOverall.Value,
+		})
+		w.VanKg += b.MassKg
+	}
+
+	if t := s.RoofTent; t != nil {
+		w.Parts = append(w.Parts, Weighed{
+			Name: "roof tent", Kg: t.MassKg, Material: "bought", Bought: true, Van: true,
+			X: t.XFront + t.Closed[0]/2, Z: s.Exterior.HeightOverall.Value + t.BarsHeight + t.Closed[2]/2,
+		})
+		w.VanKg += t.MassKg
+	}
+
+	w.TotalKg = w.BuildKg + w.GearKg + w.PayloadKg + w.VanKg
 	if w.TotalKg > 0 {
 		var mx, my, mz float64
 		for _, p := range w.Parts {
@@ -252,6 +291,10 @@ func (w Weights) ByGroup() map[string]float64 {
 	for _, p := range w.Parts {
 		if p.Gear {
 			out["gear"] += p.Kg
+			continue
+		}
+		if p.Van {
+			out["the van itself"] += p.Kg
 			continue
 		}
 		out[WeightGroup(p.Name)] += p.Kg

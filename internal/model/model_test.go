@@ -638,9 +638,9 @@ func TestRouteHeadroomIgnoresWhatTheRouteMoves(t *testing.T) {
 		// otherwise declaring them was decoration.
 		bare := s.Routes.Items[i]
 		bare.Requires = nil
-		if got := routeHeadroom(s, bare, s.Interior.FloorTopZ.Value, s.Routes.Body.Height); got >= 0 {
-			t.Errorf("route %q clears by %g mm without moving anything, so its requires are not real",
-				r.Name, got)
+		bare.SeatRemoved = false
+		if hits := walkRoute(s, bare); len(hits) == 0 {
+			t.Errorf("route %q walks clear without moving anything, so its requires are not real", r.Name)
 		}
 	}
 }
